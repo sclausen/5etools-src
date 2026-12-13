@@ -1,0 +1,43 @@
+@use "../vars/vars--night";
+
+@layer vetools {
+	.ve-night-mode .ve-charsheet {
+		&__paper {
+			background: vars--night.$rgb-bg--night;
+			border-color: vars--night.$rgb-border-grey--statblock-night;
+		}
+
+		&__field {
+			background: vars--night.$rgb-bg--body-night;
+		}
+
+		&__field-header {
+			border-color: vars--night.$rgb-border-grey--night;
+		}
+
+		&__field-header,
+		&__group-header,
+		&__name,
+		&__value--modified {
+			color: vars--night.$rgb-name-red--night;
+		}
+
+		&__ability-score {
+			border-color: vars--night.$rgb-border-grey--night;
+		}
+
+		&__table th {
+			color: vars--night.$rgb-font--muted-night;
+		}
+
+		&__tab {
+			border-color: vars--night.$rgb-border-grey--statblock-night;
+			color: vars--night.$rgb-font--muted-night;
+
+			&.ve-active {
+				background: vars--night.$rgb-bg--body-night;
+				color: vars--night.$rgb-name-red--night;
+			}
+		}
+	}
+}

@@ -39,6 +39,7 @@ export class StatGenUi extends BaseComponent {
 	 * @param opts.feats
 	 * @param [opts.tabMetasAdditional]
 	 * @param [opts.isCharacterMode] Disables some functionality (e.g. changing number of ability scores)
+	 * @param [opts.isAbilityScoresOnly] Hides background, species, and feat selection, for use where these are managed externally.
 	 * @param [opts.isFvttMode]
 	 * @param [opts.modalFilterRaces]
 	 * @param [opts.modalFilterBackgrounds]
@@ -56,6 +57,7 @@ export class StatGenUi extends BaseComponent {
 		this._feats = opts.feats;
 		this._tabMetasAdditional = opts.tabMetasAdditional;
 		this._isCharacterMode = opts.isCharacterMode;
+		this._isAbilityScoresOnly = !!opts.isAbilityScoresOnly;
 		this._isFvttMode = opts.isFvttMode;
 
 		this._MODES = this._isFvttMode ? StatGenUi._MODES_FVTT : StatGenUi._MODES;
@@ -152,6 +154,7 @@ export class StatGenUi extends BaseComponent {
 
 	// region Expose for ASI component
 	get isCharacterMode () { return this._isCharacterMode; }
+	get isAbilityScoresOnly () { return this._isAbilityScoresOnly; }
 	get state () { return this._state; }
 	get modalFilterFeats () { return this._modalFilterFeats; }
 	get feats () { return this._feats; }
@@ -905,6 +908,30 @@ export class StatGenUi extends BaseComponent {
 
 		const wrpAsi = this._render_getWrpAsi();
 
+		const stgUser = this._isAbilityScoresOnly
+			? null
+			: veT`<div class="ve-flex-col ve-mr-3">
+				<div class="ve-my-1 ve-statgen-pb__header"></div>
+				<div class="ve-my-1 ve-statgen-pb__header ve-flex-vh-center ve-help ve-muted" title="Input any additional/custom bonuses here">User</div>
+				${wrpsUser}
+			</div>`;
+
+		const stgDetails = this._isAbilityScoresOnly
+			? null
+			: veT`<div class="ve-flex-col ve-w-100">
+				<hr class="ve-hr-3">
+
+				${dispPreviewBackground}
+
+				${hrPreviewBackground}
+
+				${dispPreviewRace}
+				${hrPreviewRaceTashas}
+				${dispTashas}
+
+				${wrpAsi}
+			</div>`;
+
 		stgNone = veT`<div class="ve-flex-col ve-w-100 ve-h-100">
 			<div class="ve-flex-v-center"><i>Please select a mode.</i></div>
 		</div>`;
@@ -935,11 +962,7 @@ export class StatGenUi extends BaseComponent {
 						${wrpBackgroundOuter}
 						${wrpRaceOuter}
 
-						<div class="ve-flex-col ve-mr-3">
-							<div class="ve-my-1 ve-statgen-pb__header"></div>
-							<div class="ve-my-1 ve-statgen-pb__header ve-flex-vh-center ve-help ve-muted" title="Input any additional/custom bonuses here">User</div>
-							${wrpsUser}
-						</div>
+						${stgUser}
 
 						<div class="ve-flex-col ve-mr-3">
 							<div class="ve-my-1 ve-statgen-pb__header"></div>
@@ -964,17 +987,7 @@ export class StatGenUi extends BaseComponent {
 				${stgPbCustom}
 			</div>
 
-			<hr class="ve-hr-3">
-
-			${dispPreviewBackground}
-
-			${hrPreviewBackground}
-
-			${dispPreviewRace}
-			${hrPreviewRaceTashas}
-			${dispTashas}
-
-			${wrpAsi}
+			${stgDetails}
 		</div>`;
 
 		hkElesMode();

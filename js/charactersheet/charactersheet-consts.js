@@ -1,0 +1,35 @@
+export const SCHEMA_VERSION = 1;
+
+export const MODIFIER_MODE__BONUS = "bonus";
+export const MODIFIER_MODE__SET = "set";
+
+export const AC_FORMULA__STANDARD = "standard";
+
+export const AC_FORMULAS = {
+	[AC_FORMULA__STANDARD]: {name: "10 + DEX", base: 10, abilities: ["dex"]},
+	"dexCon": {name: "10 + DEX + CON", base: 10, abilities: ["dex", "con"]},
+	"dexWis": {name: "10 + DEX + WIS", base: 10, abilities: ["dex", "wis"]},
+	"dexCha": {name: "10 + DEX + CHA", base: 10, abilities: ["dex", "cha"]},
+	"dex13": {name: "13 + DEX", base: 13, abilities: ["dex"]},
+};
+
+export const ORIGIN__CLASS = "class";
+export const ORIGIN__BACKGROUND = "background";
+export const ORIGIN__SPECIES = "species";
+export const ORIGIN_PREFIX__FEAT = "feat:";
+
+export const SOURCE_KEY__CUSTOM = "custom";
+
+export const PROF_LEVEL__NONE = 0;
+export const PROF_LEVEL__PROFICIENT = 1;
+export const PROF_LEVEL__EXPERTISE = 2;
+
+export const RECHARGE__NONE = "none";
+export const RECHARGE__REST_SHORT = "restShort";
+export const RECHARGE__REST_LONG = "restLong";
+
+export const RECHARGES = [RECHARGE__REST_SHORT, RECHARGE__REST_LONG, RECHARGE__NONE];
+
+export const MAX_ATTUNED = 3;
+export const MAX_EXHAUSTION = 6;
+export const MAX_DEATH_SAVES = 3;

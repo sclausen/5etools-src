@@ -144,12 +144,18 @@ export class StatGenUiRenderLevelOneEntityBase {
 
 		const {hrPreview} = this._getHrPreviewMeta();
 
+		const stgSelEntity = this._parent.isAbilityScoresOnly
+			? null
+			: veT`<div class="ve-flex-col">
+				<div class="ve-mb-1">Select a ${this._title}</div>
+				<div class="ve-flex-v-center ve-mb-2">
+					<div class="ve-flex-v-center ve-btn-group ve-w-100 ve-mr-2">${btnFilterForEntity}${selEntity}</div>
+					<div>${btnPreview}</div>
+				</div>
+			</div>`;
+
 		const stgSel = veT`<div class="ve-flex-col ve-mt-3">
-			<div class="ve-mb-1">Select a ${this._title}</div>
-			<div class="ve-flex-v-center ve-mb-2">
-				<div class="ve-flex-v-center ve-btn-group ve-w-100 ve-mr-2">${btnFilterForEntity}${selEntity}</div>
-				<div>${btnPreview}</div>
-			</div>
+			${stgSelEntity}
 			${stgAbilityScoreSet}
 		</div>`;
 

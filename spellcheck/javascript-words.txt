@@ -51,6 +51,7 @@ budscricketpower
 capslock
 Cardez
 changefreq
+charactersheet
 charcreationoptions
 charoption
 classfeature
