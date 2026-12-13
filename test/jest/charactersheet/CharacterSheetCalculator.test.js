@@ -336,6 +336,19 @@ describe("Levels", () => {
 		expect(getSlots(getCharacter({levels: getLevels(levels)}).getDerived())).toEqual(expected);
 	});
 
+	it("Reads the slots of several casters from the table of the book", () => {
+		const char = getCharacter({levels: ["Cleric", "Wizard"]});
+		expect(char.getDerived().slots).toEqual([3, 0, 0, 0, 0, 0, 0, 0, 0]);
+		char.resolved.tableSlots = {rows: [["1", "2"], ["2", "9", "8", "\u2014"]]};
+		expect(char.getDerived().slots.slice(0, 3)).toEqual([9, 8, 0]);
+	});
+
+	it("Uses the slots of the first caster if the table is missing", () => {
+		const char = getCharacter({levels: ["Cleric", "Wizard"]});
+		char.resolved.tableSlots = null;
+		expect(char.getDerived().slots).toEqual([2, 0, 0, 0, 0, 0, 0, 0, 0]);
+	});
+
 	it("Derives third caster slots", () => {
 		const char = getCharacter({levels: getLevels({Fighter: 7})});
 		expect(getSlots(char.getDerived())).toEqual([]);
@@ -388,6 +401,11 @@ describe("Unarmed strikes", () => {
 	it("Accepts modifiers", () => {
 		const modifiers = getModifiers([{target: "weaponAttack:unarmed", value: 1}, {target: "weaponDamage", value: 2}]);
 		expect(getUnarmed({cls: "Fighter", state: {abilityScores, modifiers}})).toEqual([5, null, 5]);
+	});
+
+	it("Does not guess which items improve it", () => {
+		const items = {a: {ent: getItem("+1 Wraps of Unarmed Power", "XDMG"), isAttuned: true}};
+		expect(getUnarmed({cls: "Fighter", state: {abilityScores}, items})).toEqual([4, null, 3]);
 	});
 
 	it("Applies martial arts to monk weapons only", () => {

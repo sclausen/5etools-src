@@ -5,6 +5,7 @@ import {CharacterSheetGrants} from "./charactersheet-grants.js";
 import {CharacterSheetPickers} from "./charactersheet-pickers.js";
 import {CharacterSheetPlay} from "./charactersheet-play.js";
 import {CharacterSheetUiAbilities} from "./charactersheet-ui-abilities.js";
+import {CharacterSheetUiFocus} from "./charactersheet-ui-focus.js";
 import {CharacterSheetUiHeader} from "./charactersheet-ui-header.js";
 import {CharacterSheetUiLevelUp} from "./charactersheet-ui-levelup.js";
 import {CharacterSheetUiRest} from "./charactersheet-ui-rest.js";
@@ -345,8 +346,10 @@ export class CharacterSheetUi extends BaseComponent {
 
 		this._ctx = ctx;
 		this._doUpdateToolbar();
-		this._modules.forEach(it => it.update(ctx));
-		this._hooksUpdate.forEach(hook => hook(ctx));
+		CharacterSheetUiFocus.doKeepFocus(() => {
+			this._modules.forEach(it => it.update(ctx));
+			this._hooksUpdate.forEach(hook => hook(ctx));
+		});
 	}
 
 	async pGetCtx (comp) {

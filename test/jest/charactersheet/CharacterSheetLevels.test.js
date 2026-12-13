@@ -73,14 +73,27 @@ describe("CharacterSheetLevels", () => {
 		expect(CharacterSheetLevels.getHpAverage(faces)).toBe(expected);
 	});
 
-	it("Sums up hit dice, using averages where nothing was rolled", () => {
+	describe("Hit points by level", () => {
 		const classes = {fighter_xphb: {hd: {faces: 10}}, wizard_xphb: {hd: {faces: 6}}};
-		let state = getState(["Fighter", "Fighter", "Wizard"]);
-		expect(CharacterSheetLevels.getHpDiceTotal({state, classes})).toBe(10 + 6 + 4);
-		state = CharacterSheetLevels.getWithHp({state, id: "1", hp: 3});
-		state = CharacterSheetLevels.getWithHp({state, id: "2", hp: 99});
-		expect(CharacterSheetLevels.getHpDiceTotal({state, classes})).toBe(10 + 3 + 6);
-		expect(CharacterSheetLevels.getHpDiceTotal({state, classes: {wizard_xphb: classes.wizard_xphb}})).toBe(6);
+		const getMetas = ({state, modCon = 0, ...rest}) => CharacterSheetLevels.getHpMetas({state, classes, modCon, ...rest})
+			.map(({die, con, total}) => [die, con, total]);
+
+		it("Adds Constitution to each level, using averages where nothing was rolled", () => {
+			let state = getState(["Fighter", "Fighter", "Wizard"]);
+			expect(getMetas({state, modCon: 2})).toEqual([[10, 2, 12], [6, 2, 8], [4, 2, 6]]);
+			state = CharacterSheetLevels.getWithHp({state, id: "1", hp: 3});
+			state = CharacterSheetLevels.getWithHp({state, id: "2", hp: 99});
+			expect(getMetas({state, modCon: 2})).toEqual([[10, 2, 12], [3, 2, 5], [6, 2, 8]]);
+		});
+
+		it("Gains at least one hit point per level", () => {
+			const state = CharacterSheetLevels.getWithHp({state: getState(["Wizard", "Wizard"]), id: "1", hp: 2});
+			expect(getMetas({state, modCon: -3})).toEqual([[6, -3, 3], [2, -1, 1]]);
+		});
+
+		it("Skips classes which are missing", () => {
+			expect(getMetas({state: getState(["Fighter", "Wizard"]), classes: {wizard_xphb: classes.wizard_xphb}})).toEqual([[0, 0, 0], [4, 0, 4]]);
+		});
 	});
 
 	it("Notes unmet multiclassing prerequisites", () => {

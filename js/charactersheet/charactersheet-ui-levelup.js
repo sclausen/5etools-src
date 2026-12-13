@@ -2,6 +2,7 @@ import {CharacterSheetBuilderChoices} from "./charactersheet-builder-choices.js"
 import {CharacterSheetBuilderClassSpells} from "./charactersheet-builder-classspells.js";
 import {CharacterSheetComponent} from "./charactersheet-component.js";
 import {CharacterSheetLevels} from "./charactersheet-levels.js";
+import {CharacterSheetUiFocus} from "./charactersheet-ui-focus.js";
 import {CharacterSheetUiTabFeatures} from "./charactersheet-ui-tab-features.js";
 import {CharacterSheetUiUtil} from "./charactersheet-ui-util.js";
 import {CharacterSheetUtil} from "./charactersheet-util.js";
@@ -114,6 +115,12 @@ class _CharacterSheetLevelUpModal {
 		const ctx = await this._uiSheet.pGetCtx(this._comp);
 		if (this._isClosed || token !== this._updateToken) return;
 		this._ctx = ctx;
+
+		CharacterSheetUiFocus.doKeepFocus(() => this._update());
+	}
+
+	_update () {
+		const {_ctx: ctx} = this;
 
 		this._update_class();
 		this._update_hp();

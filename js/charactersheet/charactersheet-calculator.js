@@ -8,7 +8,6 @@ import {
 	MAX_LEVEL,
 	MODIFIER_MODE__BONUS,
 	MODIFIER_MODE__SET,
-	MULTICLASS_SPELL_SLOTS,
 	ORIGIN__BACKGROUND,
 	ORIGIN__SPECIES,
 	PROF_LEVEL__NONE,
@@ -298,17 +297,12 @@ class _CharacterSheetCalculatorRun {
 	}
 
 	_getHpMax () {
-		const modCon = this._abilities.con.mod;
-		const parts = CharacterSheetLevels.getLevelMetas(this._state)
-			.map(levelMeta => {
-				const {hash, characterLevel} = levelMeta;
-				const cls = this._resolved.classes[hash];
-				const faces = cls?.hd?.faces;
-				if (!faces) return null;
-
-				const value = CharacterSheetLevels.getHpDie({levelMeta, faces});
-				return {label: `Level ${characterLevel}${this._grants.classes.length > 1 ? ` (${cls.name})` : ""}`, value: Math.max(1, value + modCon)};
-			});
+		const parts = CharacterSheetLevels.getHpMetas({state: this._state, classes: this._resolved.classes, modCon: this._abilities.con.mod})
+			.filter(({faces}) => faces)
+			.map(({hash, characterLevel, total}) => ({
+				label: `Level ${characterLevel}${this._grants.classes.length > 1 ? ` (${this._resolved.classes[hash].name})` : ""}`,
+				value: total,
+			}));
 		return this._getValue({parts, group: "hpMax"});
 	}
 
@@ -415,8 +409,6 @@ class _CharacterSheetCalculatorRun {
 			});
 	}
 
-	static _RE_ITEM_UNARMED = /\bunarmed (?:power|prowess)\b/i;
-
 	_getMartialArtsFaces () {
 		if (this._isArmoredOrShielded()) return 0;
 		return Math.max(
@@ -434,23 +426,19 @@ class _CharacterSheetCalculatorRun {
 	_getUnarmedStrike () {
 		const faces = this._getMartialArtsFaces();
 		const ability = faces ? this._getAbilityHighest("str", "dex") : "str";
-		const partsItem = this._itemsActive
-			.filter(({ent}) => this.constructor._RE_ITEM_UNARMED.test(ent.name))
-			.map(({ent}) => ({label: ent.name, value: Number(ent.bonusWeapon)}))
-			.filter(it => it.value);
 
 		return {
 			id: KEY__UNARMED_STRIKE,
 			name: "Unarmed Strike",
 			profLevel: PROF_LEVEL__PROFICIENT,
 			attack: this._getValue({
-				parts: [this._getPartAbility(ability), this._getPartProficiency(PROF_LEVEL__PROFICIENT), ...partsItem],
+				parts: [this._getPartAbility(ability), this._getPartProficiency(PROF_LEVEL__PROFICIENT)],
 				group: "weaponAttack",
 				key: KEY__UNARMED_STRIKE,
 				isGrouped: true,
 			}),
 			damage: this._getValue({
-				parts: [this._getPartAbility(ability), faces ? null : {label: "Unarmed Strike", value: 1}, ...partsItem],
+				parts: [this._getPartAbility(ability), faces ? null : {label: "Unarmed Strike", value: 1}],
 				group: "weaponDamage",
 				key: KEY__UNARMED_STRIKE,
 				isGrouped: true,
@@ -635,7 +623,8 @@ class _CharacterSheetCalculatorRun {
 		const level = casters
 			.map(it => this.constructor._CASTER_PROGRESSION_TO_FN_LEVEL[it.progression]?.(it.level) ?? 0)
 			.sum();
-		return [...MULTICLASS_SPELL_SLOTS[Math.min(MAX_LEVEL, level) - 1] || casters[0].slots];
+		const row = this._resolved.tableSlots?.rows[Math.min(MAX_LEVEL, level) - 1];
+		return row ? row.slice(1).map(it => Number(it) || 0) : casters[0].slots;
 	}
 
 	_getPactSlots () { return this._casters.find(it => it.pactSlots)?.pactSlots ?? null; }

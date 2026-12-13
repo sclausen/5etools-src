@@ -9,6 +9,7 @@ import "../../../js/render-dice.js";
 import {patchLoadJson, unpatchLoadJson} from "../../../node/util.js";
 import {CharacterSheetCalculator} from "../../../js/charactersheet/charactersheet-calculator.js";
 import {CharacterSheetComponent} from "../../../js/charactersheet/charactersheet-component.js";
+import {CharacterSheetDataManager} from "../../../js/charactersheet/charactersheet-datamanager.js";
 import {CharacterSheetGrants} from "../../../js/charactersheet/charactersheet-grants.js";
 import {CharacterSheetLevels} from "../../../js/charactersheet/charactersheet-levels.js";
 import {CharacterSheetUtil} from "../../../js/charactersheet/charactersheet-util.js";
@@ -25,15 +26,16 @@ let _data = null;
 export const pLoadTestData = async () => {
 	patchLoadJson();
 	try {
-		const [classes, subclasses, backgrounds, species, feats, items] = await Promise.all([
+		const [classes, subclasses, backgrounds, species, feats, items, tables] = await Promise.all([
 			DataLoader.pCacheAndGetAllSite("class"),
 			DataLoader.pCacheAndGetAllSite("subclass"),
 			DataLoader.pCacheAndGetAllSite(UrlUtil.PG_BACKGROUNDS),
 			DataLoader.pCacheAndGetAllSite(UrlUtil.PG_RACES),
 			DataLoader.pCacheAndGetAllSite(UrlUtil.PG_FEATS),
 			DataLoader.pCacheAndGetAllSite(UrlUtil.PG_ITEMS),
+			DataLoader.pCacheAndGetAllSite(UrlUtil.PG_TABLES),
 		]);
-		_data = {classes, subclasses, backgrounds, species, feats, items};
+		_data = {classes, subclasses, backgrounds, species, feats, items, tables};
 	} finally {
 		unpatchLoadJson();
 	}
@@ -79,6 +81,7 @@ export const getCharacter = ({cls = null, levels = null, background = null, spec
 		feats: {},
 		optionalfeatures: {},
 		spells: {},
+		tableSlots: _data.tables.find(it => `${it.name}|${it.source}` === CharacterSheetDataManager.UID_TABLE_MULTICLASS_SLOTS) || null,
 		items: Object.fromEntries(Object.entries(items).map(([id, {ent}]) => [id, ent])),
 	};
 
