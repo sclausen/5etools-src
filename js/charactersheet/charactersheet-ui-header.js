@@ -1,6 +1,8 @@
 import {MAX_DEATH_SAVES, MAX_EXHAUSTION} from "./charactersheet-consts.js";
+import {CharacterSheetPlay} from "./charactersheet-play.js";
 import {CharacterSheetUiModuleBase, CharacterSheetUiUtil} from "./charactersheet-ui-util.js";
 import {CharacterSheetUiValue} from "./charactersheet-ui-value.js";
+import {CharacterSheetUtil} from "./charactersheet-util.js";
 
 export class CharacterSheetUiHeader extends CharacterSheetUiModuleBase {
 	constructor (...args) {
@@ -54,6 +56,9 @@ export class CharacterSheetUiHeader extends CharacterSheetUiModuleBase {
 			.vee.addClass("ve-charsheet__ipt-large")
 			.vee.attr("aria-label", "Temporary Hit Points");
 
+		this._rollerInitiative = CharacterSheetUiUtil.getRollerD20({name: "Initiative"});
+		this._rollerDeathSave = CharacterSheetUiUtil.getRollerD20({name: "Death Save", display: "Death Saves"});
+
 		veT`<div class="ve-charsheet__header-main ve-mb-2">
 			<div class="ve-charsheet__field ve-b-1p ve-flex-col">
 				${this._dispName}
@@ -65,15 +70,16 @@ export class CharacterSheetUiHeader extends CharacterSheetUiModuleBase {
 				<div><div class="ve-muted ve-small">Hit Points</div>${this._dispHp}</div>
 				<div><div class="ve-muted ve-small">Maximum</div>${this._getValue({name: "Hit Point Maximum", prop: "hpMax"})}</div>
 				<div><div class="ve-muted ve-small">Temporary</div>${iptHpTemp}</div>
+				${this._getWrpHpControls()}
 			</div>
 			${this._getBox({title: "Hit Dice", body: this._dispHitDice, footer: this._dispHitDiceFaces})}
-			${this._getBox({title: "Death Saves", body: this._dispDeathSaves})}
+			${this._getBox({title: this._rollerDeathSave.ele, body: this._dispDeathSaves})}
 		</div>`
 			.vee.appendTo(parent);
 
 		veT`<div class="ve-charsheet__header-sub ve-mb-2">
 			${this._getBox({title: "Proficiency", body: this._dispProficiencyBonus})}
-			${this._getBox({title: "Initiative", body: this._getValue({name: "Initiative", prop: "initiative", fnFormat: UiUtil.intToBonus})})}
+			${this._getBox({title: this._rollerInitiative.ele, body: this._getValue({name: "Initiative", prop: "initiative", fnFormat: UiUtil.intToBonus})})}
 			${this._getBox({title: "Speed", body: this._getValue({name: "Speed", prop: "speed", fnFormat: it => `${it} ft.`}), footer: this._dispSpeedsOther})}
 			${this._getBox({title: "Size", body: this._dispSize})}
 			${this._getBox({title: "Passive Perception", body: this._getValue({name: "Passive Perception", prop: "passivePerception"})})}
@@ -83,12 +89,60 @@ export class CharacterSheetUiHeader extends CharacterSheetUiModuleBase {
 			.vee.appendTo(parent);
 	}
 
+	_getWrpHpControls () {
+		const iptAmount = veT`<input class="ve-form-control ve-input-xs form-control--minimal ve-text-center ve-w-60p ve-mr-1" inputmode="numeric" placeholder="Amount" aria-label="Amount of Hit Points">`
+			.vee.onn("input", () => iptAmount.vee.removeClass("form-control--error"));
+
+		const getBtn = ({text, title, clazz, fnGetAssign}) => veT`<button class="ve-btn ve-btn-xs ${clazz}" title="${title}">${text}</button>`
+			.vee.onn("click", () => {
+				if (!this._ui.ctx) return;
+
+				const amount = CharacterSheetPlay.getAmount(iptAmount.vee.val());
+				iptAmount.vee.toggleClass("form-control--error", amount == null);
+				if (amount == null) return iptAmount.vee.focus();
+
+				iptAmount.vee.val("");
+				this._comp.assign(fnGetAssign({state: this._comp.state, derived: this._ui.ctx.derived, amount}));
+			});
+
+		const btnDamage = getBtn({
+			text: "Damage",
+			title: "Take damage, from Temporary Hit Points first",
+			clazz: "ve-btn-danger",
+			fnGetAssign: opts => {
+				CharacterSheetPlay.getDamageNotes(opts)
+					.forEach(note => JqueryUtil.doToast({type: "warning", content: note, autoHideTime: 10_000}));
+				return CharacterSheetPlay.getDamaged(opts);
+			},
+		});
+		const btnHeal = getBtn({
+			text: "Heal",
+			title: "Regain Hit Points",
+			clazz: "ve-btn-success",
+			fnGetAssign: opts => CharacterSheetPlay.getHealed(opts),
+		});
+		const btnTemp = getBtn({
+			text: "Temp",
+			title: "Gain Temporary Hit Points. These do not add up; the higher value is kept.",
+			clazz: "ve-btn-default",
+			fnGetAssign: opts => CharacterSheetPlay.getWithHpTemp(opts),
+		});
+
+		return veT`<div class="ve-charsheet__hit-points-controls ve-flex-vh-center">
+			${iptAmount}
+			<div class="ve-flex-v-center ve-btn-group">${btnDamage}${btnHeal}${btnTemp}</div>
+		</div>`;
+	}
+
 	update (ctx) {
 		const {state, resolved, derived, grants} = ctx;
 
 		this._values.forEach(it => it.update(ctx));
 
-		this._dispName.vee.txt(state.name || "Unnamed Character");
+		this._dispName.vee.txt(CharacterSheetUtil.getCharacterName(state));
+
+		this._rollerInitiative.update(derived.initiative.total);
+		this._rollerDeathSave.update(0);
 
 		this._doIfChanged({
 			ident: "origin",
@@ -127,7 +181,7 @@ export class CharacterSheetUiHeader extends CharacterSheetUiModuleBase {
 						max: Math.max(0, derived.hpMax.total),
 						title: "Current Hit Points. Enter e.g. -3 or +5 to adjust.",
 						clazz: "ve-charsheet__ipt-large",
-						fnSet: value => this._comp.state.hpCurrent = value >= derived.hpMax.total ? null : value,
+						fnSet: value => this._comp.assign(CharacterSheetPlay.getWithHpCurrent({state: this._comp.state, derived, value})),
 					}));
 			},
 		});
@@ -136,7 +190,7 @@ export class CharacterSheetUiHeader extends CharacterSheetUiModuleBase {
 			ident: "hitDice",
 			data: [state.hitDiceSpent, derived.level],
 			fn: () => {
-				const remaining = Math.max(0, derived.level - state.hitDiceSpent);
+				const remaining = CharacterSheetPlay.getHitDiceRemaining(ctx);
 				this._dispHitDice
 					.vee.empty()
 					.vee.appends(CharacterSheetUiUtil.getIptInt({

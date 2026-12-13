@@ -1,10 +1,11 @@
 import {CharacterSheetBuilder} from "./charactersheet-builder.js";
 import {CharacterSheetCalculator} from "./charactersheet-calculator.js";
-import {ORIGIN__BACKGROUND, ORIGIN__CLASS, ORIGIN__SPECIES, SOURCE_KEY__CUSTOM} from "./charactersheet-consts.js";
+import {DICE_MODE__DIGITAL, DICE_MODE__PHYSICAL, ORIGIN__BACKGROUND, ORIGIN__CLASS, ORIGIN__SPECIES, SOURCE_KEY__CUSTOM} from "./charactersheet-consts.js";
 import {CharacterSheetGrants} from "./charactersheet-grants.js";
 import {CharacterSheetPickers} from "./charactersheet-pickers.js";
 import {CharacterSheetUiAbilities} from "./charactersheet-ui-abilities.js";
 import {CharacterSheetUiHeader} from "./charactersheet-ui-header.js";
+import {CharacterSheetUiRest} from "./charactersheet-ui-rest.js";
 import {CharacterSheetUiTabActions} from "./charactersheet-ui-tab-actions.js";
 import {CharacterSheetUiTabCharacter} from "./charactersheet-ui-tab-character.js";
 import {CharacterSheetUiTabFeatures} from "./charactersheet-ui-tab-features.js";
@@ -45,6 +46,7 @@ export class CharacterSheetUi extends BaseComponent {
 
 		this._selCharacter = null;
 		this._btnEdit = null;
+		this._btnDiceMode = null;
 		this._wrpMain = null;
 		this._eleAbilities = null;
 		this._wrpAbilitiesWide = null;
@@ -115,14 +117,44 @@ export class CharacterSheetUi extends BaseComponent {
 		const btnDelete = veT`<button class="ve-btn ve-btn-xs ve-btn-danger" title="Delete Character" aria-label="Delete Character"><span class="glyphicon glyphicon-trash"></span></button>`
 			.vee.onn("click", () => this._pDoDelete());
 
-		this._elesRequireActive = [this._selCharacter, this._btnEdit, btnDuplicate, btnExport, btnDelete];
+		const btnRestShort = veT`<button class="ve-btn ve-btn-xs ve-btn-default" title="Take a Short Rest">Short Rest</button>`
+			.vee.onn("click", () => this._doRest(opts => CharacterSheetUiRest.showShort(opts)));
+
+		const btnRestLong = veT`<button class="ve-btn ve-btn-xs ve-btn-default" title="Take a Long Rest">Long Rest</button>`
+			.vee.onn("click", () => this._doRest(opts => CharacterSheetUiRest.showLong(opts)));
+
+		this._btnDiceMode = veT`<button class="ve-btn ve-btn-xs ve-btn-default ve-mr-2"></button>`
+			.vee.onn("click", () => {
+				this.comp.state.diceMode = this._isDicePhysical() ? DICE_MODE__DIGITAL : DICE_MODE__PHYSICAL;
+				this._doUpdateDiceMode();
+			});
+
+		this._wrpRests = veT`<div class="ve-flex-v-center ve-btn-group ve-mr-2">${btnRestShort}${btnRestLong}</div>`;
+
+		this._elesRequireActive = [this._selCharacter, this._btnEdit, this._btnDiceMode, btnDuplicate, btnExport, btnDelete];
 
 		return veT`<div class="ve-flex-v-center ve-flex-wrap ve-no-shrink ve-mb-2">
 			${this._selCharacter}
 			${btnNew}
 			${this._btnEdit}
+			${this._wrpRests}
+			${this._btnDiceMode}
 			<div class="ve-flex-v-center ve-btn-group">${btnDuplicate}${btnExport}${btnImport}${btnDelete}</div>
 		</div>`;
+	}
+
+	_doRest (fnShow) {
+		if (this._ctx) fnShow({ui: this});
+	}
+
+	_isDicePhysical () { return this.comp?.state.diceMode === DICE_MODE__PHYSICAL; }
+
+	_doUpdateDiceMode () {
+		const isPhysical = this._isDicePhysical();
+		Renderer.dice.setIsManualMode(isPhysical);
+		this._btnDiceMode
+			.vee.txt(`Dice: ${isPhysical ? "Physical" : "Digital"}`)
+			.vee.attr("title", isPhysical ? "Clicking a roll shows what to roll with your own dice. Click to switch to digital dice." : "Clicking a roll rolls in the dice roller. Click to switch to physical dice.");
 	}
 
 	async _pDoCreate () {
@@ -155,7 +187,7 @@ export class CharacterSheetUi extends BaseComponent {
 	}
 
 	async _pDoDelete () {
-		const name = this.comp.state.name || "Unnamed Character";
+		const name = CharacterSheetUtil.getCharacterName(this.comp.state);
 		if (!await InputUiUtil.pGetUserBoolean({
 			title: "Delete Character",
 			htmlDescription: `<div>This will permanently delete "${name.qq()}".<br>Are you sure?</div>`,
@@ -171,9 +203,12 @@ export class CharacterSheetUi extends BaseComponent {
 
 		this._elesRequireActive.forEach(ele => ele.vee.toggle(!!metas.length));
 		this._btnEdit.vee.toggleClass("ve-active", this._isBuilderActive);
+		this._wrpRests.vee.toggle(!!metas.length && !this._isBuilderActive);
+		this._doUpdateDiceMode();
+		this._wrpMain.vee.attr("data-roll-name-ancestor-roller", this.comp ? CharacterSheetUtil.getCharacterName(this.comp.state) : "");
 
 		const html = metas
-			.map(({id, name}) => `<option value="${id}">${(name || "Unnamed Character").qq()}</option>`)
+			.map(({id, name}) => `<option value="${id}">${CharacterSheetUtil.getCharacterName({name}).qq()}</option>`)
 			.join("");
 		if (this._selCharacter.innerHTML !== html) this._selCharacter.vee.html(html);
 		if (metas.length) this._selCharacter.vee.val(this._manager.activeId);

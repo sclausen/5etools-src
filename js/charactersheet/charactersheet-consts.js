@@ -33,3 +33,10 @@ export const RECHARGES = [RECHARGE__REST_SHORT, RECHARGE__REST_LONG, RECHARGE__N
 export const MAX_ATTUNED = 3;
 export const MAX_EXHAUSTION = 6;
 export const MAX_DEATH_SAVES = 3;
+export const MIN_CONCENTRATION_DC = 10;
+export const MAX_CONCENTRATION_DC = 30;
+
+export const DICE_MODE__DIGITAL = "digital";
+export const DICE_MODE__PHYSICAL = "physical";
+
+export const DICE_MODES = [DICE_MODE__DIGITAL, DICE_MODE__PHYSICAL];

@@ -1,5 +1,6 @@
 import {
 	AC_FORMULAS,
+	DICE_MODES,
 	MAX_EXHAUSTION,
 	MODIFIER_MODE__BONUS,
 	MODIFIER_MODE__SET,
@@ -95,6 +96,7 @@ export class CharacterSheetImportValidator {
 			spent: this._isCount,
 			recharge: this._getEnum(RECHARGES),
 		})),
+		diceMode: this._getOptional(this._getEnum(DICE_MODES)),
 
 		...Parser.COIN_ABVS.mergeMap(coin => ({[coin]: this._getOptional(this._isCount)})),
 

@@ -77,6 +77,10 @@
 			align-items: center;
 		}
 
+		&__hit-points-controls {
+			grid-column: 1 / -1;
+		}
+
 		&__value {
 			padding: 0 2px;
 			background: transparent;

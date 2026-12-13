@@ -42,6 +42,19 @@ export class CharacterSheetUiUtil {
 		return veT`<a href="${`${ref.page}#${ref.hash}`.qq()}" ${attributes}>${name}</a>`;
 	}
 
+	static getRollerD20 ({name, display = name}) {
+		const ele = veT`<span></span>`;
+		let bonusPrev = null;
+
+		const update = bonus => {
+			if (bonus === bonusPrev) return;
+			bonusPrev = bonus;
+			ele.vee.html(Renderer.get().render(`{@d20 ${bonus}|${display}|${name}}`));
+		};
+
+		return {ele, update};
+	}
+
 	static getDispRendered (entry) {
 		return veT`<div class="ve-rd__b">${Renderer.get().setFirstSection(true).render(entry)}</div>`;
 	}

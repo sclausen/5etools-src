@@ -139,9 +139,7 @@ class _CharacterSheetCalculatorRun {
 			}),
 			...this._getSpeedMeta(),
 			hpMax,
-			hpCurrent: this._state.hpCurrent == null
-				? Math.max(0, hpMax.total)
-				: Math.max(0, Math.min(this._state.hpCurrent, hpMax.total)),
+			hpCurrent: CharacterSheetUtil.getHpCurrent({state: this._state, hpMax: hpMax.total}),
 			hitDiceFaces: this._resolved.cls?.hd?.faces ?? null,
 			ac: this._getAc(),
 			defenses: this._getDefenses(),

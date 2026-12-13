@@ -24,6 +24,25 @@ describe("CharacterSheetUtil", () => {
 		expect(CharacterSheetUtil.getTarget(unpacked)).toBe(target);
 	});
 
+	it.each([
+		["ac", "Armor Class"],
+		["hpMax", "Hit Point Maximum"],
+		["ability:str", "Strength Score"],
+		["save:dex", "Dexterity Saving Throw"],
+		["save", "All Saving Throws"],
+		["skill:sleight of hand", "Sleight of Hand"],
+		["weaponAttack:mace", "Mace Attack"],
+		["weaponDamage:missing", "Weapon Damage"],
+		["spellDc:class", "Cleric Spell Save DC"],
+		["spellAttack:missing", "Spell Attack"],
+		["foo", "foo"],
+		["ability", "ability"],
+	])("Displays target %s as %s", (target, expected) => {
+		const state = {inventory: [{id: "mace", entity: {name: "Mace"}}]};
+		const derived = {spellcasting: [{sourceKey: "class", name: "Cleric"}]};
+		expect(CharacterSheetUtil.getTargetDisplay({target, state, derived})).toBe(expected);
+	});
+
 	it("Applies class spells only for the class they were chosen for", () => {
 		const getState = hash => ({levels: hash ? [{id: "a", entity: {ref: {hash}}}] : []});
 		const entity = {sourceKey: "class", classHash: "cleric_xphb"};

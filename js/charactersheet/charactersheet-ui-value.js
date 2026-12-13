@@ -2,15 +2,6 @@ import {AC_FORMULAS, MODIFIER_MODE__BONUS, MODIFIER_MODE__SET} from "./character
 import {CharacterSheetUtil} from "./charactersheet-util.js";
 
 class _CharacterSheetUiValueModal {
-	static _GROUP_TO_DISPLAY_ALL = {
-		"save": "All Saving Throws",
-		"skill": "All Skills",
-		"weaponAttack": "All Weapon Attacks",
-		"weaponDamage": "All Weapon Damage",
-		"spellDc": "All Spell Save DCs",
-		"spellAttack": "All Spell Attacks",
-	};
-
 	constructor ({ui, name, fnGetValue}) {
 		this._ui = ui;
 		this._name = name;
@@ -61,7 +52,7 @@ class _CharacterSheetUiValueModal {
 
 	_getStgAdd (value) {
 		const {group, key} = CharacterSheetUtil.unpackTarget(value.target);
-		const displayAll = key != null ? this.constructor._GROUP_TO_DISPLAY_ALL[group] : null;
+		const displayAll = key != null ? CharacterSheetUtil.getGroupDisplayAll(group) : null;
 
 		const selMode = veT`<select class="ve-form-control ve-input-xs ve-mr-1" aria-label="Modifier type">
 			<option value="${MODIFIER_MODE__BONUS}">Bonus/Penalty</option>
@@ -140,7 +131,7 @@ class _CharacterSheetUiValueModal {
 				const btnDelete = veT`<button class="ve-btn ve-btn-xxs ve-btn-danger ve-ml-2" title="Delete" aria-label="Delete"><span class="glyphicon glyphicon-trash"></span></button>`
 					.vee.onn("click", () => this._ui.comp.removeCollectionItem("modifiers", id));
 
-				const ptScope = entity.target === value.target ? "" : ` <span class="ve-muted">(${this.constructor._GROUP_TO_DISPLAY_ALL[group]})</span>`;
+				const ptScope = entity.target === value.target ? "" : ` <span class="ve-muted">(${CharacterSheetUtil.getGroupDisplayAll(group)})</span>`;
 
 				veT`<div class="ve-charsheet__row ve-split-v-center ve-bb-1p">
 					<label class="ve-flex-v-center ve-mb-0 ve-min-w-0 ${entity.isActive ? "" : "ve-muted"}">

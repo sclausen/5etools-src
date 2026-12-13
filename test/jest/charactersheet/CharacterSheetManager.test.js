@@ -76,6 +76,7 @@ describe("CharacterSheetManager", () => {
 		["markup in a resource", {resources: [{id: "a", entity: {name: "A", max: "<img src=x>", spent: 0, recharge: "none"}}]}],
 		["markup in a modifier", {modifiers: [{id: "a", entity: {target: "ac", mode: "set", value: "<img src=x>", note: "", isActive: true}}]}],
 		["ability scores which are not numbers", {abilityScores: {str: "x"}}],
+		["an unknown dice mode", {diceMode: "loaded"}],
 		["an invalid item quantity", {inventory: [{id: "a", entity: {ref: null, name: "A", quantity: "x"}}]}],
 	])("Rejects %s", async (_, state) => {
 		await expect(manager.pImport({schemaVersion: SCHEMA_VERSION, character: {state: {name: "A", levels: [], ...state}}}))
@@ -174,6 +175,21 @@ describe("CharacterSheetComponent", () => {
 		const id = comp.addCollectionItem("inventory", {ref: null, name: "Club", quantity: 1});
 		comp.updateCollectionItem("inventory", id, {quantity: 3});
 		expect(comp.state.inventory).toEqual([{id, entity: {ref: null, name: "Club", quantity: 3}}]);
+	});
+
+	it("Uses digital dice for characters saved without a dice mode", () => {
+		const comp = new CharacterSheetComponent();
+		comp.setStateFrom({state: {name: "A"}}, true);
+		expect(comp.state.diceMode).toBe("digital");
+	});
+
+	it("Assigns a partial state", () => {
+		const comp = new CharacterSheetComponent();
+		comp.state.name = "A";
+		comp.assign({hpTemp: 5, hpCurrent: 3});
+		expect(comp.state.hpTemp).toBe(5);
+		expect(comp.state.hpCurrent).toBe(3);
+		expect(comp.state.name).toBe("A");
 	});
 
 	it("Sets and clears choices", () => {

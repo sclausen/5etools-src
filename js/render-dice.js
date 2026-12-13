@@ -19,6 +19,8 @@ Renderer.dice = class {
 
 	static _isManualMode = false;
 
+	static setIsManualMode (val) { Renderer.dice._isManualMode = !!val; }
+
 	/* -------------------------------------------- */
 
 	// region Utilities
@@ -515,9 +517,11 @@ Renderer.dice = class {
 				cpyRolledBy,
 				{
 					...rollOpts,
+					isResultUsed: true,
 					fnGetMessage: Renderer.dice._pRollerClick_fnGetMessageGeneratorTable.bind(Renderer.dice, ele, i),
 				},
 			);
+			if (result == null) return null;
 			total += result;
 			const elesTd = Renderer.dice._pRollerClick_getTdsFromTotal(ele, result);
 
@@ -792,7 +796,7 @@ Renderer.dice = class {
 		}
 	}
 
-	static _pHandleRoll2_manual (tree, rolledBy, opts) {
+	static async _pHandleRoll2_manual (tree, rolledBy, opts) {
 		opts = opts || {};
 
 		if (!tree) return JqueryUtil.doToast({type: "danger", content: `Invalid roll input!`});
@@ -800,10 +804,14 @@ Renderer.dice = class {
 		const title = (rolledBy.label || "").toTitleCase() || "Roll Dice";
 		const dispDice = veT`<div class="ve-p-2 ve-bold ve-flex-vh-center rll__prompt-header">${tree.toString()}</div>`;
 		if (opts.isResultUsed) {
-			return InputUiUtil.pGetUserNumber({
+			const result = await InputUiUtil.pGetUserNumber({
 				title,
 				elePre: dispDice,
+				fallbackOnNaN: NaN,
 			});
+			if (!Number.isNaN(result)) return result;
+			JqueryUtil.doToast({type: "danger", content: `Invalid roll input!`});
+			return null;
 		} else {
 			const {eleModalInner} = UiUtil.getShowModal({
 				title,
@@ -1029,7 +1037,7 @@ Use <span class="out-roll-item-code">/macro list</span> to list saved macros.<br
 
 	static _checkHandleName (name) {
 		if (!Renderer.dice._eleLastRolledBy || Renderer.dice._eleLastRolledBy.vee.attr("data-rollbox-last-rolled-by-name") !== name) {
-			Renderer.dice._eleOutRoll.vee.prepends(`<div class="ve-muted out-roll-id">${name}</div>`);
+			Renderer.dice._eleOutRoll.vee.prepends(`<div class="ve-muted out-roll-id">${name.qq()}</div>`);
 			Renderer.dice._eleLastRolledBy = veT`<div class="out-roll-wrp" data-rollbox-last-rolled-by-name="${name.qq()}"></div>`;
 			Renderer.dice._eleOutRoll.vee.prepends(Renderer.dice._eleLastRolledBy);
 		}

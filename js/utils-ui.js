@@ -2978,7 +2978,7 @@ class InputUiUtil {
 		if (!isDataEntered) return null;
 		const outRaw = iptNumber.vee.val();
 		if (!outRaw.trim()) return null;
-		let out = UiUtil.strToNumber(outRaw);
+		let out = UiUtil.strToNumber(outRaw, 0, {fallbackOnNaN: opts.fallbackOnNaN});
 		if (opts.min) out = Math.max(opts.min, out);
 		if (opts.max) out = Math.min(opts.max, out);
 		if (opts.int) out = Math.round(out);

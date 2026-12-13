@@ -1,10 +1,12 @@
-import {AC_FORMULA__STANDARD, SCHEMA_VERSION} from "./charactersheet-consts.js";
+import {AC_FORMULA__STANDARD, DICE_MODE__DIGITAL, SCHEMA_VERSION} from "./charactersheet-consts.js";
 import {CharacterSheetUtil} from "./charactersheet-util.js";
 
 export class CharacterSheetComponent extends BaseComponent {
 	static getDefaultState () { return new this()._getState(); }
 
 	get state () { return this._state; }
+
+	assign (toAssign) { this._proxyAssignSimple("state", toAssign); }
 
 	addHookBase (prop, hook) { return this._addHookBase(prop, hook); }
 	removeHookBase (prop, hook) { return this._removeHookBase(prop, hook); }
@@ -103,6 +105,7 @@ export class CharacterSheetComponent extends BaseComponent {
 			conditions: [],
 			concentration: "",
 			resources: [],
+			diceMode: DICE_MODE__DIGITAL,
 
 			cp: 0,
 			sp: 0,

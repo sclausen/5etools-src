@@ -9607,7 +9607,7 @@ Renderer.race = class {
 				isUser: false,
 				label: "Height Modifier",
 				name: race.name,
-			});
+			}, {isResultUsed: true});
 			if (mResultHeight == null) return;
 			resultHeight = mResultHeight;
 		};
@@ -9618,7 +9618,7 @@ Renderer.race = class {
 				isUser: false,
 				label: "Weight Modifier",
 				name: race.name,
-			}) : Number(weightModRaw);
+			}, {isResultUsed: true}) : Number(weightModRaw);
 			if (mResultWeightMod == null) return;
 			resultWeightMod = mResultWeightMod;
 		};
@@ -9634,9 +9634,12 @@ Renderer.race = class {
 			try {
 				if (!isPreLocked) await lock.pLock();
 
-				btnRoll.vee.parent().vee.removeClass(`ve-flex-vh-center`).vee.addClass(`ve-split-v-center`);
 				await pRollHeight();
+				if (resultHeight == null) return;
 				await pRollWeight();
+				if (resultWeightMod == null) return;
+
+				btnRoll.vee.parent().vee.removeClass(`ve-flex-vh-center`).vee.addClass(`ve-split-v-center`);
 				dispResult.vee.removeClass(`ve-hidden`);
 				updateDisplay();
 

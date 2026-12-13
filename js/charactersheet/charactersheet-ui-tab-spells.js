@@ -1,4 +1,5 @@
 import {ORIGIN__CLASS, SOURCE_KEY__CUSTOM} from "./charactersheet-consts.js";
+import {CharacterSheetPlay} from "./charactersheet-play.js";
 import {CharacterSheetUtil} from "./charactersheet-util.js";
 import {CharacterSheetUiModuleBase, CharacterSheetUiUtil} from "./charactersheet-ui-util.js";
 import {CharacterSheetUiValue} from "./charactersheet-ui-value.js";
@@ -98,11 +99,19 @@ export class CharacterSheetUiTabSpells extends CharacterSheetUiModuleBase {
 				const getSource = ctx => ctx.derived.spellcasting.find(it => it.sourceKey === sourceKey);
 				const dc = CharacterSheetUiValue.getEle({ui: this._ui, name: `${name} Spell Save DC`, fnGetValue: ctx => getSource(ctx)?.dc});
 				const attack = CharacterSheetUiValue.getEle({ui: this._ui, name: `${name} Spell Attack`, fnGetValue: ctx => getSource(ctx)?.attack, fnFormat: UiUtil.intToBonus});
-				this._fnsUpdateSources.push(dc.update, attack.update);
+				const roller = CharacterSheetUiUtil.getRollerD20({name: "Spell Attack", display: "Attack"});
+				this._fnsUpdateSources.push(
+					dc.update,
+					attack.update,
+					ctx => {
+						const source = getSource(ctx);
+						if (source) roller.update(source.attack.total);
+					},
+				);
 
 				CharacterSheetUiUtil.getRow({
 					name: `${isUniform ? "" : `${name.qq()}: `}${Parser.attAbvToFull(ability)}`,
-					value: veT`<div class="ve-flex-v-center"><span class="ve-muted ve-mr-1">Save DC</span>${dc.ele}<span class="ve-muted ve-ml-3 ve-mr-1">Attack</span>${attack.ele}</div>`,
+					value: veT`<div class="ve-flex-v-center"><span class="ve-muted ve-mr-1">Save DC</span>${dc.ele}<span class="ve-ml-3 ve-mr-1">${roller.ele}</span>${attack.ele}</div>`,
 				})
 					.vee.appendTo(this._dispSources);
 			});
@@ -186,7 +195,7 @@ export class CharacterSheetUiTabSpells extends CharacterSheetUiModuleBase {
 					fnSet: value => this._comp.updateCollectionItem("spells", id, {isPrepared: !!value}),
 				});
 
-		const keyFreeCasts = `${sourceKey}:${uid}`;
+		const keyFreeCasts = CharacterSheetPlay.getFreeCastsKey(spellMeta);
 		const ptFreeCasts = freeCasts
 			? CharacterSheetUiUtil.getPips({
 				count: freeCasts.count,

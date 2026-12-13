@@ -1,6 +1,6 @@
 import {PROF_LEVEL__EXPERTISE, PROF_LEVEL__NONE, PROF_LEVEL__PROFICIENT} from "./charactersheet-consts.js";
 import {CharacterSheetUtil} from "./charactersheet-util.js";
-import {CharacterSheetUiModuleBase} from "./charactersheet-ui-util.js";
+import {CharacterSheetUiModuleBase, CharacterSheetUiUtil} from "./charactersheet-ui-util.js";
 import {CharacterSheetUiValue} from "./charactersheet-ui-value.js";
 
 export class CharacterSheetUiAbilities extends CharacterSheetUiModuleBase {
@@ -31,7 +31,16 @@ export class CharacterSheetUiAbilities extends CharacterSheetUiModuleBase {
 			clazz: "ve-charsheet__ability-score",
 		});
 
-		this._fnsUpdate.push(updateScore, ctx => dispMod.vee.txt(UiUtil.intToBonus(ctx.derived.abilities[ab].mod)));
+		const {ele: eleRoller, update: updateRoller} = CharacterSheetUiUtil.getRollerD20({name: `${name} Check`, display: ab.toUpperCase()});
+
+		this._fnsUpdate.push(
+			updateScore,
+			ctx => {
+				const {mod} = ctx.derived.abilities[ab];
+				dispMod.vee.txt(UiUtil.intToBonus(mod));
+				updateRoller(mod);
+			},
+		);
 
 		const rows = [
 			this._getRow({group: "save", key: ab, name: "Saving Throw", nameValue: `${name} Saving Throw`, prop: "saves"}),
@@ -42,7 +51,7 @@ export class CharacterSheetUiAbilities extends CharacterSheetUiModuleBase {
 
 		veT`<div class="ve-charsheet__field ve-b-1p ve-charsheet__ability">
 			<div class="ve-flex-col ve-flex-h-center ve-text-center">
-				<div class="ve-muted ve-small" title="${name}">${ab.toUpperCase()}</div>
+				<div class="ve-small">${eleRoller}</div>
 				${dispMod}
 				${eleScore}
 			</div>
@@ -63,12 +72,15 @@ export class CharacterSheetUiAbilities extends CharacterSheetUiModuleBase {
 
 		const dispOverridden = veT`<span class="ve-bold" title="Proficiency changed by hand">*</span>`;
 
+		const {ele: eleRoller, update: updateRoller} = CharacterSheetUiUtil.getRollerD20({name: nameValue, display: name});
+
 		const {ele, update} = CharacterSheetUiValue.getEle({ui: this._ui, name: nameValue, fnGetValue, fnFormat: UiUtil.intToBonus});
 
 		this._fnsUpdate.push(
 			update,
 			ctx => {
 				value = fnGetValue(ctx);
+				updateRoller(value.total);
 				const title = `${nameValue}: ${this.constructor._PROF_LEVEL_TO_DISPLAY[value.profLevel]}${value.isProfOverridden ? " (changed by hand)" : ""}. Click to change.`;
 				btnProf
 					.vee.attr("title", title)
@@ -80,7 +92,7 @@ export class CharacterSheetUiAbilities extends CharacterSheetUiModuleBase {
 
 		return veT`<div class="ve-charsheet__skill ve-flex-v-center">
 			${btnProf}
-			<div class="ve-grow ve-min-w-0 ${group === "save" ? "ve-italic" : ""}">${name}${dispOverridden}</div>
+			<div class="ve-grow ve-min-w-0 ${group === "save" ? "ve-italic" : ""}">${eleRoller}${dispOverridden}</div>
 			${ele}
 		</div>`;
 	}
