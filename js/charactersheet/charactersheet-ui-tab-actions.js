@@ -1,6 +1,8 @@
-import {RECHARGE__NONE, RECHARGE__REST_LONG, RECHARGE__REST_SHORT, RECHARGES} from "./charactersheet-consts.js";
+import {KEY__UNARMED_STRIKE, RECHARGE__NONE, RECHARGE__REST_LONG, RECHARGE__REST_SHORT, RECHARGES} from "./charactersheet-consts.js";
+import {CharacterSheetPlay} from "./charactersheet-play.js";
 import {CharacterSheetUiModuleBase, CharacterSheetUiUtil} from "./charactersheet-ui-util.js";
 import {CharacterSheetUiValue} from "./charactersheet-ui-value.js";
+import {CharacterSheetUtil} from "./charactersheet-util.js";
 
 export class CharacterSheetUiTabActions extends CharacterSheetUiModuleBase {
 	static NAME = "Actions";
@@ -45,7 +47,7 @@ export class CharacterSheetUiTabActions extends CharacterSheetUiModuleBase {
 		</div>`;
 
 		veT`<div class="ve-flex-col ve-h-100 ve-overflow-y-auto">
-			${CharacterSheetUiUtil.getField({title: "Weapons & Damage Cantrips", body: this._dispAttacks, clazz: "ve-mb-2 ve-no-shrink"})}
+			${CharacterSheetUiUtil.getField({title: "Attacks & Damage Spells", body: this._dispAttacks, clazz: "ve-mb-2 ve-no-shrink"})}
 			<div class="ve-charsheet__columns">
 				${CharacterSheetUiUtil.getField({title: "Resources", body: this._dispResources, controls: btnAddResource})}
 				${CharacterSheetUiUtil.getField({title: "Conditions", body: bodyConditions, controls: btnAddCondition})}
@@ -86,34 +88,37 @@ export class CharacterSheetUiTabActions extends CharacterSheetUiModuleBase {
 
 		this._doIfChanged({
 			ident: "attacks",
-			data: [derived.weapons.map(it => [it.id, it.name, it.damageDice, it.profLevel, it.isMasteryActive]), this._getCantrips(ctx).map(it => [it.uid, it.sourceKey]), derived.level],
+			data: [
+				this.constructor._getAttacks(ctx).map(it => [it.id, it.name, it.profLevel, it.isMasteryActive]),
+				this._getSpells(ctx).map(it => [it.uid, it.sourceKey, it.freeCasts]),
+				state.freeCastsSpent,
+				derived.level,
+			],
 			fn: () => this._update_attacks(ctx),
 		});
 		this._fnsUpdateAttacks.forEach(fn => fn(ctx));
 
-		this._doIfChanged({ident: "resources", data: state.resources, fn: () => this._update_resources(ctx)});
+		this._doIfChanged({ident: "resources", data: [state.resources, derived.resources], fn: () => this._update_resources(ctx)});
 		this._doIfChanged({ident: "conditions", data: state.conditions, fn: () => this._update_conditions(ctx)});
 		this._doIfChanged({ident: "defenses", data: [derived.defenses, derived.senses], fn: () => this._update_defenses(ctx)});
-		this._doIfChanged({ident: "proficiencies", data: grants.proficiencies, fn: () => this._update_proficiencies(ctx)});
+		this._doIfChanged({ident: "proficiencies", data: [grants.proficiencies, grants.originToName], fn: () => this._update_proficiencies(ctx)});
 	}
 
-	_getCantrips ({spells}) {
+	_getSpells ({spells}) {
 		return spells
-			.filter(it => it.ent?.level === 0 && it.ent.damageInflict?.length);
+			.filter(it => it.ent?.damageInflict?.length && (it.ent.level === 0 || it.isPrepared))
+			.sort((a, b) => SortUtil.ascSort(a.ent.level, b.ent.level) || SortUtil.ascSortLower(a.ent.name, b.ent.name));
 	}
+
+	static _getAttacks ({derived}) { return [...derived.weapons, derived.unarmedStrike]; }
 
 	_update_attacks (ctx) {
 		this._fnsUpdateAttacks = [];
 		this._dispAttacks.vee.empty();
 
-		const cantrips = this._getCantrips(ctx);
-		if (!ctx.derived.weapons.length && !cantrips.length) {
-			return CharacterSheetUiUtil.getMuted("Equip a weapon in the inventory to list it here.").vee.appendTo(this._dispAttacks);
-		}
-
 		const rows = [
-			...ctx.derived.weapons.map(weapon => this._getRowWeapon({ctx, weapon})),
-			...cantrips.map(spellMeta => this._getRowCantrip({ctx, spellMeta})),
+			...this.constructor._getAttacks(ctx).map(weapon => this._getRowWeapon({ctx, weapon})),
+			...this._getSpells(ctx).map(spellMeta => this._getRowSpell({ctx, spellMeta})),
 		];
 
 		veT`<table class="ve-charsheet__table ve-w-100 stripe-even-table">
@@ -124,7 +129,7 @@ export class CharacterSheetUiTabActions extends CharacterSheetUiModuleBase {
 	}
 
 	_getRowWeapon ({ctx, weapon}) {
-		const getWeapon = ctx => ctx.derived.weapons.find(it => it.id === weapon.id);
+		const getWeapon = ctx => this.constructor._getAttacks(ctx).find(it => it.id === weapon.id);
 		const dispAttack = veT`<span class="ve-mr-1"></span>`;
 		const dispDamage = veT`<span class="ve-mr-1"></span>`;
 
@@ -143,7 +148,7 @@ export class CharacterSheetUiTabActions extends CharacterSheetUiModuleBase {
 				dispDamage.vee.html([cur.damageDice, cur.damageDiceVersatile]
 					.filter(Boolean)
 					.map(dice => Renderer.get().render(`{@damage ${dice}${ptBonus}||${cur.name}}`))
-					.join(" / "));
+					.join(" / ") || `${Math.max(0, cur.damage.total)}`);
 			},
 		);
 
@@ -154,8 +159,12 @@ export class CharacterSheetUiTabActions extends CharacterSheetUiModuleBase {
 			.filter(Boolean)
 			.join(", ");
 
+		const eleName = weapon.id === KEY__UNARMED_STRIKE
+			? Renderer.get().render(`{@variantrule Unarmed Strike|${Parser.SRC_XPHB}}`)
+			: CharacterSheetUiUtil.getLink({ref: ctx.state.inventory.find(it => it.id === weapon.id).entity.ref, ent: ctx.resolved.items[weapon.id]});
+
 		return veT`<tr>
-			<td>${CharacterSheetUiUtil.getLink({ref: ctx.state.inventory.find(it => it.id === weapon.id).entity.ref, ent: ctx.resolved.items[weapon.id]})}</td>
+			<td>${eleName}</td>
 			<td><div class="ve-flex-v-center">${dispAttack}${eleAttack}</div></td>
 			<td><div class="ve-flex-v-center">${dispDamage}${eleDamage}<span class="ve-ml-1">${weapon.damageType ? Parser.dmgTypeToFull(weapon.damageType).toTitleCase() : ""}</span></div></td>
 			<td>${weapon.range}</td>
@@ -163,19 +172,8 @@ export class CharacterSheetUiTabActions extends CharacterSheetUiModuleBase {
 		</tr>`;
 	}
 
-	static _getCantripDamage ({ent, level}) {
-		return [ent.scalingLevelDice]
-			.flat()
-			.filter(Boolean)
-			.map(({scaling}) => {
-				const lvl = Math.max(...Object.keys(scaling).map(Number).filter(it => it <= Math.max(1, level)));
-				return scaling[lvl];
-			})
-			.filter(Boolean);
-	}
-
-	_getRowCantrip ({ctx, spellMeta}) {
-		const {ent, ref, sourceKey} = spellMeta;
+	_getRowSpell ({ctx, spellMeta}) {
+		const {ent, ref, sourceKey, freeCasts} = spellMeta;
 		const dispAttack = veT`<span></span>`;
 
 		this._fnsUpdateAttacks.push(ctx => {
@@ -189,57 +187,85 @@ export class CharacterSheetUiTabActions extends CharacterSheetUiModuleBase {
 				.join(", ") || "-");
 		});
 
-		const damage = this.constructor._getCantripDamage({ent, level: ctx.derived.level})
+		const damage = CharacterSheetUtil.getSpellDamageDice({ent, level: ctx.derived.level})
 			.map(dice => Renderer.get().render(`{@damage ${dice}||${ent.name}}`))
 			.join(" or ");
+
+		const keySpell = CharacterSheetPlay.getSpellKey(spellMeta);
+		const eleFreeCasts = freeCasts
+			? veT`<div class="ve-ml-2">${CharacterSheetUiUtil.getPips({
+				count: freeCasts.count,
+				spent: ctx.state.freeCastsSpent[keySpell] || 0,
+				title: `Cast ${ent.name} without a slot`,
+				fnSet: value => this._comp.setObjectValue("freeCastsSpent", keySpell, value || null),
+			})}</div>`
+			: null;
 
 		return veT`<tr>
 			<td>${CharacterSheetUiUtil.getLink({ref, ent})}</td>
 			<td>${dispAttack}</td>
 			<td>${damage} ${ent.damageInflict.map(it => it.toTitleCase()).join("/")}</td>
 			<td>${Parser.spRangeToFull(ent.range)}</td>
-			<td>Cantrip</td>
+			<td><div class="ve-flex-v-center">${ent.level ? `${Parser.spLevelToFull(ent.level)} Level` : "Cantrip"}${eleFreeCasts}</div></td>
 		</tr>`;
 	}
 
 	/* -------------------------------------------- */
 
-	_update_resources ({state}) {
+	_update_resources ({state, derived}) {
 		this._dispResources.vee.empty();
-		if (!state.resources.length) return CharacterSheetUiUtil.getMuted("None").vee.appendTo(this._dispResources);
 
-		state.resources
-			.forEach(({id, entity}) => {
-				const eleUses = this._getEleUses({id, entity});
-				CharacterSheetUiUtil.getRow({
-					name: entity.name.qq(),
-					title: this.constructor._RECHARGE_TO_DISPLAY[entity.recharge],
-					value: veT`<div class="ve-flex-v-center">
-						${eleUses}
-						<span class="ve-muted ve-small ve-mx-2">${this.constructor._RECHARGE_TO_DISPLAY[entity.recharge]}</span>
-						${CharacterSheetUiUtil.getBtnDelete({title: `Delete ${entity.name}`, fnClick: () => this._comp.removeCollectionItem("resources", id)})}
-					</div>`,
-				})
-					.vee.appendTo(this._dispResources);
-			});
+		const isMultiple = derived.resources.map(it => it.className).unique().length > 1;
+
+		const rows = [
+			...derived.resources
+				.map(({key, name, className, max, spent}) => this._getRowResource({
+					name: isMultiple ? `${name} (${className})` : name,
+					max,
+					spent,
+					fnSet: value => this._comp.setObjectValue("classResourcesSpent", key, value || null),
+				})),
+			...state.resources
+				.map(({id, entity: {name, max, spent, recharge}}) => this._getRowResource({
+					name,
+					max,
+					spent,
+					recharge: this.constructor._RECHARGE_TO_DISPLAY[recharge],
+					fnSet: value => this._comp.updateCollectionItem("resources", id, {spent: value}),
+					fnDelete: () => this._comp.removeCollectionItem("resources", id),
+				})),
+		];
+
+		if (!rows.length) return CharacterSheetUiUtil.getMuted("None").vee.appendTo(this._dispResources);
+		rows.forEach(row => row.vee.appendTo(this._dispResources));
 	}
 
-	_getEleUses ({id, entity}) {
-		const fnSet = spent => this._comp.updateCollectionItem("resources", id, {spent});
+	_getRowResource ({name, max, spent, recharge = null, fnSet, fnDelete = null}) {
+		return CharacterSheetUiUtil.getRow({
+			name: name.qq(),
+			title: recharge,
+			value: veT`<div class="ve-flex-v-center">
+				${this._getEleUses({name, max, spent, fnSet})}
+				${recharge ? `<span class="ve-muted ve-small ve-ml-2">${recharge}</span>` : ""}
+				${fnDelete ? veT`<div class="ve-ml-2">${CharacterSheetUiUtil.getBtnDelete({title: `Delete ${name}`, fnClick: fnDelete})}</div>` : null}
+			</div>`,
+		});
+	}
 
-		if (entity.max <= this.constructor._MAX_RESOURCE_PIPS) {
-			return CharacterSheetUiUtil.getPips({count: entity.max, spent: entity.spent, title: `Use ${entity.name}`, fnSet});
+	_getEleUses ({name, max, spent, fnSet}) {
+		if (max <= this.constructor._MAX_RESOURCE_PIPS) {
+			return CharacterSheetUiUtil.getPips({count: max, spent, title: `Use ${name}`, fnSet});
 		}
 
 		const ipt = CharacterSheetUiUtil.getIptInt({
-			value: entity.max - entity.spent,
+			value: max - spent,
 			min: 0,
-			max: entity.max,
-			title: `Remaining ${entity.name}`,
+			max,
+			title: `Remaining ${name}`,
 			clazz: "ve-w-40p",
-			fnSet: value => fnSet(entity.max - value),
+			fnSet: value => fnSet(max - value),
 		});
-		return veT`<div class="ve-flex-v-center">${ipt}<span class="ve-ml-1">/ ${`${entity.max}`.qq()}</span></div>`;
+		return veT`<div class="ve-flex-v-center">${ipt}<span class="ve-ml-1">/ ${`${max}`.qq()}</span></div>`;
 	}
 
 	_update_conditions ({state}) {
@@ -278,11 +304,12 @@ export class CharacterSheetUiTabActions extends CharacterSheetUiModuleBase {
 
 		Object.entries(this.constructor._PROF_TYPE_TO_DISPLAY)
 			.forEach(([type, name]) => {
-				const values = grants.proficiencies
+				const pts = grants.proficiencies
 					.filter(it => it.type === type)
-					.map(it => this._getProficiencyDisplay(it.value))
-					.unique();
-				CharacterSheetUiUtil.getRow({name, value: values.length ? values.join(", ").qq() : "-"}).vee.appendTo(this._dispProficiencies);
+					.map(it => it.value)
+					.unique()
+					.map(value => `<span title="${CharacterSheetUtil.getProficiencySources({grants, type, values: [value]}).join(", ").qq()}">${this._getProficiencyDisplay(value).qq()}</span>`);
+				CharacterSheetUiUtil.getRow({name, value: pts.join(", ") || "-"}).vee.appendTo(this._dispProficiencies);
 			});
 	}
 

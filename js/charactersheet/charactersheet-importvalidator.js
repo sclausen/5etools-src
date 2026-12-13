@@ -10,6 +10,7 @@ import {
 	PROF_LEVEL__PROFICIENT,
 	RECHARGES,
 } from "./charactersheet-consts.js";
+import {CharacterSheetModifierSources} from "./charactersheet-modifiersources.js";
 
 export class CharacterSheetImportValidator {
 	static _isString = val => typeof val === "string";
@@ -26,9 +27,9 @@ export class CharacterSheetImportValidator {
 	static _getShape (shape) { return val => this._isObject(val) && Object.entries(shape).every(([prop, fn]) => fn(val[prop])); }
 	static _getCollection (shape) { return this._getArray(this._getShape({id: this._isString, entity: this._getShape(shape)})); }
 
-	static _getRef (page) {
+	static _getRef (...pages) {
 		return this._getShape({
-			page: this._getEnum([page]),
+			page: this._getEnum(pages),
 			source: this._isString,
 			hash: this._isString,
 			name: this._isString,
@@ -67,6 +68,7 @@ export class CharacterSheetImportValidator {
 			quantity: this._isCount,
 			isEquipped: this._getOptional(this._isBoolean),
 			isAttuned: this._getOptional(this._isBoolean),
+			startingOrigin: this._getOptional(this._isString),
 		})),
 		customFeatures: this._getOptional(this._getCollection({name: this._isString, text: this._isString})),
 
@@ -76,6 +78,10 @@ export class CharacterSheetImportValidator {
 			value: this._isNumber,
 			note: this._isString,
 			isActive: this._isBoolean,
+			source: this._getOptional(this._getShape({
+				name: this._isString,
+				ref: this._getOptional(this._getRef(...CharacterSheetModifierSources.PAGES)),
+			})),
 		})),
 		proficiencyOverrides: this._getOptional(this._getDict(this._getEnum([PROF_LEVEL__NONE, PROF_LEVEL__PROFICIENT, PROF_LEVEL__EXPERTISE]))),
 		acFormula: this._getOptional(this._getEnum(Object.keys(AC_FORMULAS))),
@@ -86,6 +92,7 @@ export class CharacterSheetImportValidator {
 		slotsSpent: this._getOptional(this._getDict(this._isCount)),
 		pactSlotsSpent: this._getOptional(this._isCount),
 		freeCastsSpent: this._getOptional(this._getDict(this._isCount)),
+		classResourcesSpent: this._getOptional(this._getDict(this._isCount)),
 		spellsPrepared: this._getOptional(this._getDict(this._isBoolean)),
 		deathSavesSuccess: this._getOptional(this._isCount),
 		deathSavesFailure: this._getOptional(this._isCount),
@@ -103,7 +110,12 @@ export class CharacterSheetImportValidator {
 
 		...Parser.COIN_ABVS.mergeMap(coin => ({[coin]: this._getOptional(this._isCount)})),
 
-		startingEquipmentAdded: this._getOptional(this._getDict(this._isBoolean)),
+		startingEquipmentAdded: this._getOptional(this._getDict(val => this._isBoolean(val) || this._getShape({
+			hash: this._getOptional(this._isString),
+			options: this._getOptional(this._getDict(this._isString)),
+			choices: this._getOptional(this._getDict(this._getOptional(this._isString))),
+			coins: this._getDict(this._isCount),
+		})(val))),
 
 		details: this._getOptional(this._getDict(this._isString)),
 		notes: this._getOptional(this._isString),

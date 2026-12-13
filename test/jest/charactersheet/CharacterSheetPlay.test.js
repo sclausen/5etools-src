@@ -12,6 +12,7 @@ const getDerived = ({hpMax = 9, level = 1, hitDiceFaces = 8, con = 0} = {}) => (
 	level,
 	hitDice: hitDiceFaces ? [{classHash: "cleric_xphb", name: "Cleric", faces: hitDiceFaces, total: level}] : [],
 	abilities: {con: {mod: con}},
+	resources: [],
 });
 
 const getResource = ({id, spent = 2, recharge}) => ({id, entity: {name: id, max: 3, spent, recharge}});
@@ -186,6 +187,11 @@ describe("CharacterSheetPlay rests", () => {
 		],
 	};
 
+	it("Recharges class resources on a long rest", () => {
+		const state = getState({classResourcesSpent: {a: 3}});
+		expect(CharacterSheetPlay.getLongRest({state}).classResourcesSpent).toEqual({});
+	});
+
 	it("Recharges short rest features on a short rest", () => {
 		const state = getState({
 			resources,
@@ -220,6 +226,7 @@ describe("CharacterSheetPlay rests", () => {
 			pactSlotsSpent: 0,
 			slotsSpent: {},
 			freeCastsSpent: {},
+			classResourcesSpent: {},
 			deathSavesSuccess: 0,
 			deathSavesFailure: 0,
 			exhaustion: 1,

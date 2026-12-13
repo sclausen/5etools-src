@@ -73,6 +73,16 @@ describe("CharacterSheetLevels", () => {
 		expect(CharacterSheetLevels.getHpAverage(faces)).toBe(expected);
 	});
 
+	it("Sums up hit dice, using averages where nothing was rolled", () => {
+		const classes = {fighter_xphb: {hd: {faces: 10}}, wizard_xphb: {hd: {faces: 6}}};
+		let state = getState(["Fighter", "Fighter", "Wizard"]);
+		expect(CharacterSheetLevels.getHpDiceTotal({state, classes})).toBe(10 + 6 + 4);
+		state = CharacterSheetLevels.getWithHp({state, id: "1", hp: 3});
+		state = CharacterSheetLevels.getWithHp({state, id: "2", hp: 99});
+		expect(CharacterSheetLevels.getHpDiceTotal({state, classes})).toBe(10 + 3 + 6);
+		expect(CharacterSheetLevels.getHpDiceTotal({state, classes: {wizard_xphb: classes.wizard_xphb}})).toBe(6);
+	});
+
 	it("Notes unmet multiclassing prerequisites", () => {
 		const abilities = ["str", "dex", "con", "int", "wis", "cha"].mergeMap(ab => ({[ab]: {score: {total: 12}}}));
 		abilities.dex.score.total = 13;

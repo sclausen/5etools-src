@@ -81,7 +81,8 @@ export class CharacterSheetUiAbilities extends CharacterSheetUiModuleBase {
 			ctx => {
 				value = fnGetValue(ctx);
 				updateRoller(value.total);
-				const title = `${nameValue}: ${this.constructor._PROF_LEVEL_TO_DISPLAY[value.profLevel]}${value.isProfOverridden ? " (changed by hand)" : ""}. Click to change.`;
+				const ptSource = value.isProfOverridden ? "set by hand" : value.profSources.join(", ");
+				const title = `${nameValue}: ${this.constructor._PROF_LEVEL_TO_DISPLAY[value.profLevel]}${ptSource ? ` (${ptSource})` : ""}. Click to change.`;
 				btnProf
 					.vee.attr("title", title)
 					.vee.attr("aria-label", title)

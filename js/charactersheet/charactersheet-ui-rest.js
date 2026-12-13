@@ -21,6 +21,7 @@ class _CharacterSheetUiRestModal {
 
 		const {eleModalInner, doClose} = UiUtil.getShowModal({
 			title: this._title,
+			zIndex: VeCt.Z_INDEX_BENEATH_HOVER,
 			isMinHeight0: true,
 			isMaxWidth640p: true,
 			cbClose: () => this._ui.removeHookUpdate(fnUpdate),
@@ -150,7 +151,7 @@ class _CharacterSheetUiLongRestModal extends _CharacterSheetUiRestModal {
 					"Regain all Hit Points and Hit Dice",
 					"Lose Temporary Hit Points",
 					"Regain all spell slots and free casts",
-					state.resources.some(({entity}) => entity.recharge !== RECHARGE__NONE) ? "Regain all resources which recharge on a rest" : null,
+					this._ui.ctx.derived.resources.length || state.resources.some(({entity}) => entity.recharge !== RECHARGE__NONE) ? "Regain all resources which recharge on a rest" : null,
 					state.exhaustion ? `Reduce Exhaustion to ${state.exhaustion - 1}` : null,
 					"Clear Death Saves",
 				]
@@ -176,7 +177,7 @@ class _CharacterSheetUiLongRestModal extends _CharacterSheetUiRestModal {
 						${cbActive}
 						<div class="ve-mr-2">${CharacterSheetUtil.getTargetDisplay({target: entity.target, state, derived}).qq()}</div>
 						<div class="ve-bold ve-mr-2 ve-no-shrink">${CharacterSheetUiValue.getModifierDisplay(entity).qq()}</div>
-						<div>${entity.note.qq()}</div>
+						${CharacterSheetUiUtil.getDispModifierReason(entity)}
 					</label>`;
 				}),
 			...state.conditions.map(it => CharacterSheetUiUtil.getRow({name: "Condition", value: it.toTitleCase().qq()})),

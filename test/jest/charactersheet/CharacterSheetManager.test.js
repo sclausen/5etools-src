@@ -75,10 +75,14 @@ describe("CharacterSheetManager", () => {
 		["details which are not text", {details: {portraitUrl: 1}}],
 		["markup in a resource", {resources: [{id: "a", entity: {name: "A", max: "<img src=x>", spent: 0, recharge: "none"}}]}],
 		["markup in a modifier", {modifiers: [{id: "a", entity: {target: "ac", mode: "set", value: "<img src=x>", note: "", isActive: true}}]}],
+		["a modifier source on an unknown page", {modifiers: [{id: "a", entity: {target: "ac", mode: "set", value: 1, note: "", isActive: true, source: {name: "A", ref: {page: "javascript:alert(1)", source: "XPHB", hash: "a", name: "A"}}}}]}],
+		["a modifier source without a name", {modifiers: [{id: "a", entity: {target: "ac", mode: "set", value: 1, note: "", isActive: true, source: {ref: null}}}]}],
 		["ability scores which are not numbers", {abilityScores: {str: "x"}}],
 		["a hit point roll which is not a number", {levels: [{id: "a", entity: {ref: {page: "classes.html", source: "XPHB", hash: "a", name: "A"}, hp: "x"}}]}],
 		...[0, 2.5].map(hp => [`a hit point roll of ${hp}`, {levels: [{id: "a", entity: {ref: {page: "classes.html", source: "XPHB", hash: "a", name: "A"}, hp}}]}]),
 		["more than 20 levels", {levels: [...new Array(21)].map((_, i) => ({id: `${i}`, entity: {ref: {page: "classes.html", source: "XPHB", hash: "a", name: "A"}}}))}],
+		["spent class resources which are not numbers", {classResourcesSpent: {a: "x"}}],
+		["markup in starting equipment coins", {startingEquipmentAdded: {class: {coins: {gp: "<img src=x>"}, options: {}, choices: {}}}}],
 		["spent hit dice which are not numbers", {hitDiceSpent: {cleric_xphb: "x"}}],
 		["an unknown dice mode", {diceMode: "loaded"}],
 		["an invalid item quantity", {inventory: [{id: "a", entity: {ref: null, name: "A", quantity: "x"}}]}],
@@ -99,6 +103,17 @@ describe("CharacterSheetManager", () => {
 		expect(idImported).not.toBe(id);
 		expect(manager.activeId).toBe(idImported);
 		expect(manager.getCharacterMetas().map(it => it.name)).toEqual(["A", "A"]);
+	});
+
+	it.each([
+		[undefined],
+		[null],
+		[{name: "Odd Charm", ref: null}],
+		[{name: "Mobile", ref: {page: "feats.html", source: "PHB", hash: "mobile_phb", name: "Mobile"}}],
+		[{name: "Unarmored Movement", ref: {page: "classfeature", source: "XPHB", hash: "unarmored%20movement_monk_xphb_2_xphb", name: "Unarmored Movement"}}],
+	])("Imports modifiers with source %j", async source => {
+		await manager.pImport({schemaVersion: SCHEMA_VERSION, character: {state: {name: "A", levels: [], modifiers: [{id: "a", entity: {target: "speed", mode: "bonus", value: 10, note: "", isActive: true, source}}]}}});
+		expect(manager.activeComponent.state.modifiers[0].entity.source).toEqual(source);
 	});
 
 	it("Fills in state missing from an import", async () => {

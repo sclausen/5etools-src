@@ -359,3 +359,74 @@ describe("Levels", () => {
 		expect(derived.casters.map(it => [it.name, it.prepared, it.maxSpellLevel])).toEqual([["Warlock", 6, 3], ["Cleric", 6, 2]]);
 	});
 });
+
+describe("Unarmed strikes", () => {
+	const getUnarmed = opts => {
+		const {unarmedStrike: {attack, damage, damageDice}} = getCharacter(opts).getDerived();
+		return [attack.total, damageDice, damage.total];
+	};
+	const abilityScores = {...SCORES, str: 14, dex: 16};
+
+	it("Uses Strength and a flat 1 by default", () => {
+		expect(getUnarmed({cls: "Fighter", state: {abilityScores}})).toEqual([4, null, 3]);
+		expect(getUnarmed({cls: "Fighter", state: {abilityScores: {...abilityScores, str: 6}}})).toEqual([0, null, -1]);
+	});
+
+	it("Is available without a class", () => {
+		expect(getUnarmed({state: {abilityScores}})).toEqual([4, null, 3]);
+	});
+
+	it("Uses the martial arts die and Dexterity of a monk", () => {
+		expect(getUnarmed({cls: "Monk", state: {abilityScores}})).toEqual([5, "1d6", 3]);
+		expect(getUnarmed({cls: "Monk", level: 5, state: {abilityScores}})).toEqual([6, "1d8", 3]);
+	});
+
+	it("Suppresses martial arts in armor or with a shield", () => {
+		expect(getUnarmed({cls: "Monk", state: {abilityScores}, items: {a: {ent: getItem("Shield")}}})).toEqual([4, null, 3]);
+	});
+
+	it("Accepts modifiers", () => {
+		const modifiers = getModifiers([{target: "weaponAttack:unarmed", value: 1}, {target: "weaponDamage", value: 2}]);
+		expect(getUnarmed({cls: "Fighter", state: {abilityScores, modifiers}})).toEqual([5, null, 5]);
+	});
+
+	it("Applies martial arts to monk weapons only", () => {
+		const items = {a: {ent: getItem("Dagger")}, b: {ent: getItem("Mace")}, c: {ent: getItem("Longsword")}, d: {ent: getItem("Spear")}};
+		const {weapons} = getCharacter({cls: "Monk", level: 5, state: {abilityScores}, items}).getDerived();
+		expect(weapons.map(it => [it.id, it.damageDice, it.damageDiceVersatile, it.damage.total])).toEqual([
+			["a", "1d8", null, 3],
+			["b", "1d8", null, 3],
+			["c", "1d8", "1d10", 2],
+			["d", "1d8", null, 3],
+		]);
+	});
+});
+
+describe("Class resources", () => {
+	const getResources = opts => getCharacter(opts).getDerived().resources.map(it => [it.name, it.max]);
+
+	it.each([
+		["Monk", 1, []],
+		["Monk", 5, [["Focus Points", 5]]],
+		["Barbarian", 3, [["Rages", 3]]],
+		["Sorcerer", 4, [["Sorcery Points", 4]]],
+		["Cleric", 2, [["Channel Divinity", 2]]],
+		["Druid", 2, [["Wild Shape", 2]]],
+		["Paladin", 3, [["Channel Divinity", 2]]],
+		["Fighter", 17, []],
+		["Wizard", 5, []],
+	])("Derives those of a %s of level %i which features consume", (cls, level, expected) => {
+		expect(getResources({cls, level})).toEqual(expected);
+	});
+
+	it("Derives those of a subclass", () => {
+		const char = getCharacter({cls: "Fighter", level: 5});
+		char.doChoose(it => it.type === "subclass", ["psi warrior|xphb"]);
+		expect(char.getDerived().resources.map(it => [it.name, it.max])).toEqual([["Psionic Energy Die", 6]]);
+	});
+
+	it("Uses the level of each class, and tracks uses", () => {
+		const [focus] = getCharacter({levels: ["Monk", "Monk", "Wizard"], state: {classResourcesSpent: {"monk_xphb:Focus Points": 9}}}).getDerived().resources;
+		expect(focus).toMatchObject({key: "monk_xphb:Focus Points", max: 2, spent: 2});
+	});
+});

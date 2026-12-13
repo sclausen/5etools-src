@@ -82,6 +82,19 @@ export class CharacterSheetLevels {
 
 	static getHpAverage (faces) { return Math.floor(faces / 2) + 1; }
 
+	static getHpDie ({levelMeta: {characterLevel, hp}, faces}) {
+		return characterLevel === 1 ? faces : Math.min(hp ?? this.getHpAverage(faces), faces);
+	}
+
+	static getHpDiceTotal ({state, classes}) {
+		return this.getLevelMetas(state)
+			.map(levelMeta => {
+				const faces = classes[levelMeta.hash]?.hd?.faces;
+				return faces ? this.getHpDie({levelMeta, faces}) : 0;
+			})
+			.sum();
+	}
+
 	static getMulticlassNotes ({ents, abilities}) {
 		return ents
 			.filter(ent => ent?.primaryAbility?.length)

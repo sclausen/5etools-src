@@ -107,6 +107,7 @@ export class CharacterSheetComponent extends BaseComponent {
 			pactSlotsSpent: 0,
 			freeCastsSpent: {},
 			spellsPrepared: {},
+			classResourcesSpent: {},
 			deathSavesSuccess: 0,
 			deathSavesFailure: 0,
 			hasInspiration: false,

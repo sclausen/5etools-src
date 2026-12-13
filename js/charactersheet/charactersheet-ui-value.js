@@ -1,7 +1,12 @@
 import {AC_FORMULAS, MODIFIER_MODE__BONUS, MODIFIER_MODE__SET} from "./charactersheet-consts.js";
+import {CharacterSheetModifierSources} from "./charactersheet-modifiersources.js";
 import {CharacterSheetUtil} from "./charactersheet-util.js";
+import {CharacterSheetUiUtil} from "./charactersheet-ui-util.js";
 
 class _CharacterSheetUiValueModal {
+	static _VALUE_PICK_SPELL = "pick";
+	static _VALUE_PICKED = "picked";
+
 	constructor ({ui, name, fnGetValue}) {
 		this._ui = ui;
 		this._name = name;
@@ -16,6 +21,7 @@ class _CharacterSheetUiValueModal {
 
 		const {eleModalInner} = UiUtil.getShowModal({
 			title: this._name,
+			zIndex: VeCt.Z_INDEX_BENEATH_HOVER,
 			isMinHeight0: true,
 			isMaxWidth640p: true,
 			cbClose: () => this._ui.removeHookUpdate(fnUpdate),
@@ -50,6 +56,42 @@ class _CharacterSheetUiValueModal {
 		return veT`<label class="ve-split-v-center ve-mb-2"><div class="ve-mr-2">Without armor</div>${sel}</label>`;
 	}
 
+	_getSelSourceMeta () {
+		const groups = CharacterSheetModifierSources.getGroups(this._ui.ctx);
+		const sources = groups.flatMap(it => it.sources);
+		let ixSource = 0;
+		let sourcePicked = null;
+
+		const optPicked = veT`<option value="${this.constructor._VALUE_PICKED}"></option>`;
+		const sel = veT`<select class="ve-form-control ve-input-xs ve-mr-1" aria-label="Modifier source">
+			<option value="">No source</option>
+			${optPicked}
+			<option value="${this.constructor._VALUE_PICK_SPELL}">Any Spell...</option>
+			${groups.map(({name, sources}) => `<optgroup label="${name.qq()}">${sources.map(it => `<option value="${ixSource++}">${it.name.qq()}</option>`).join("")}</optgroup>`)}
+		</select>`;
+
+		const setPicked = source => {
+			sourcePicked = source;
+			optPicked
+				.vee.txt(source?.name || "")
+				.vee.toggle(!!source);
+			sel.value = source ? this.constructor._VALUE_PICKED : "";
+		};
+		setPicked(null);
+
+		sel.vee.onn("change", async () => {
+			if (sel.value !== this.constructor._VALUE_PICK_SPELL) return;
+			const [ref] = await this._ui.pickers.pGetUserSpells();
+			setPicked(ref ? CharacterSheetModifierSources.getSource({ref}) : null);
+		});
+
+		return {
+			sel,
+			getSource: () => sel.value === this.constructor._VALUE_PICKED ? sourcePicked : sources[sel.value || -1] || null,
+			reset: () => setPicked(null),
+		};
+	}
+
 	_getStgAdd (value) {
 		const {group, key} = CharacterSheetUtil.unpackTarget(value.target);
 		const displayAll = key != null ? CharacterSheetUtil.getGroupDisplayAll(group) : null;
@@ -59,7 +101,8 @@ class _CharacterSheetUiValueModal {
 			<option value="${MODIFIER_MODE__SET}">Set to</option>
 		</select>`;
 		const iptValue = veT`<input class="ve-form-control ve-input-xs ve-text-right ve-mr-1 ve-w-60p ve-no-shrink" placeholder="+1" aria-label="Modifier value">`;
-		const iptNote = veT`<input class="ve-form-control ve-input-xs ve-mr-1" placeholder="Note, e.g. Longstrider" aria-label="Modifier note">`;
+		const iptNote = veT`<input class="ve-form-control ve-input-xs ve-mr-1" placeholder="Note" aria-label="Modifier note">`;
+		const {sel: selSource, getSource, reset: resetSource} = this._getSelSourceMeta();
 		const selScope = displayAll
 			? veT`<select class="ve-form-control ve-input-xs ve-mr-1" aria-label="Applies to">
 				<option value="${value.target.qq()}">This only</option>
@@ -80,11 +123,13 @@ class _CharacterSheetUiValueModal {
 					value: num,
 					note: iptNote.vee.val().trim(),
 					isActive: true,
+					source: getSource(),
 				},
 			);
 
 			iptValue.vee.val("");
 			iptNote.vee.val("");
+			resetSource();
 			iptValue.focus();
 		};
 
@@ -95,7 +140,7 @@ class _CharacterSheetUiValueModal {
 		const btnAdd = veT`<button class="ve-btn ve-btn-xs ve-btn-primary ve-no-shrink">Add</button>`
 			.vee.onn("click", () => doAdd());
 
-		return veT`<div class="ve-charsheet__modifier-add ve-flex-v-center">${selMode}${iptValue}${iptNote}${selScope}${btnAdd}</div>`;
+		return veT`<div class="ve-charsheet__modifier-add ve-flex-v-center">${selMode}${iptValue}${selSource}${iptNote}${selScope}${btnAdd}</div>`;
 	}
 
 	_update (ctx) {
@@ -131,13 +176,13 @@ class _CharacterSheetUiValueModal {
 				const btnDelete = veT`<button class="ve-btn ve-btn-xxs ve-btn-danger ve-ml-2" title="Delete" aria-label="Delete"><span class="glyphicon glyphicon-trash"></span></button>`
 					.vee.onn("click", () => this._ui.comp.removeCollectionItem("modifiers", id));
 
-				const ptScope = entity.target === value.target ? "" : ` <span class="ve-muted">(${CharacterSheetUtil.getGroupDisplayAll(group)})</span>`;
+				const ptScope = entity.target === value.target ? "" : `<span class="ve-muted ve-ml-1">(${CharacterSheetUtil.getGroupDisplayAll(group)})</span>`;
 
 				veT`<div class="ve-charsheet__row ve-split-v-center ve-bb-1p">
 					<label class="ve-flex-v-center ve-mb-0 ve-min-w-0 ${entity.isActive ? "" : "ve-muted"}">
 						${cbActive}
 						<div class="ve-bold ve-mr-2 ve-no-shrink">${CharacterSheetUiValue.getModifierDisplay(entity).qq()}</div>
-						<div>${entity.note.qq()}${ptScope}</div>
+						${CharacterSheetUiUtil.getDispModifierReason(entity)}${ptScope}
 					</label>
 					${btnDelete}
 				</div>`
@@ -156,7 +201,10 @@ export class CharacterSheetUiValue {
 		if (!value.isModified) return `${ptBase}. Click to modify.`;
 		return [
 			ptBase,
-			...value.modifiers.map(it => `${this.getModifierDisplay(it)}${it.note ? ` (${it.note})` : ""}`),
+			...value.modifiers.map(it => {
+				const reason = CharacterSheetUtil.getModifierReason(it);
+				return `${this.getModifierDisplay(it)}${reason ? ` (${reason})` : ""}`;
+			}),
 		]
 			.join("\n");
 	}

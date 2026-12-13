@@ -1,5 +1,7 @@
 import {CharacterSheetStartingEquipment} from "../../../js/charactersheet/charactersheet-startingequipment.js";
 import {getBackground, getClass, getItemByUid, pLoadTestData} from "./charactersheet-test-util.js";
+import {CharacterSheetComponent} from "../../../js/charactersheet/charactersheet-component.js";
+import {CharacterSheetManager} from "../../../js/charactersheet/charactersheet-manager.js";
 
 beforeAll(async () => pLoadTestData());
 
@@ -79,5 +81,92 @@ describe("Items", () => {
 
 	it("Converts copper to coins", () => {
 		expect(CharacterSheetStartingEquipment.getCoins(1753)).toEqual({gp: 17, sp: 5, cp: 3});
+	});
+});
+
+describe("Replacing starting equipment", () => {
+	const getEntity = (name, rest = {}) => ({ref: {hash: name.toLowerCase()}, name, text: "", quantity: 1, isEquipped: false, isAttuned: false, ...rest});
+	const origin = "background";
+
+	const doReplace = (comp, {names = [], cp = 0, ...record} = {}) => CharacterSheetStartingEquipment.doReplace({
+		comp,
+		origin,
+		inventory: names.map(name => typeof name === "string" ? getEntity(name) : name),
+		cp,
+		record,
+	});
+	const getItems = comp => comp.state.inventory.map(({entity}) => [entity.name, entity.quantity]);
+
+	it("Replaces the previous items and coins", () => {
+		const comp = new CharacterSheetComponent();
+		doReplace(comp, {names: ["Book", "Robe"], cp: 800});
+		expect([getItems(comp), comp.state.gp]).toEqual([[["Book", 1], ["Robe", 1]], 8]);
+		doReplace(comp, {cp: 5000});
+		expect([getItems(comp), comp.state.gp]).toEqual([[], 50]);
+	});
+
+	it("Does not add anything twice", () => {
+		const comp = new CharacterSheetComponent();
+		[1, 2, 3].forEach(() => doReplace(comp, {names: ["Book"], cp: 1253}));
+		expect([getItems(comp), comp.state.gp, comp.state.sp, comp.state.cp]).toEqual([[["Book", 1]], 12, 5, 3]);
+	});
+
+	it("Keeps other items, and those of other origins", () => {
+		const comp = new CharacterSheetComponent();
+		comp.addCollectionItem("inventory", getEntity("Book", {quantity: 4}));
+		CharacterSheetStartingEquipment.doReplace({comp, origin: "class", inventory: [getEntity("Mace")], cp: 700, record: {}});
+		doReplace(comp, {names: ["Book"], cp: 800});
+		doReplace(comp, {names: ["Robe"], cp: 100});
+		expect([getItems(comp), comp.state.gp]).toEqual([[["Book", 4], ["Mace", 1], ["Robe", 1]], 8]);
+	});
+
+	it("Accounts for coins which have been spent", () => {
+		const comp = new CharacterSheetComponent();
+		doReplace(comp, {cp: 1500});
+		comp.state.gp = 10;
+		doReplace(comp, {cp: 5000});
+		expect(comp.state.gp).toBe(45);
+		comp.state.gp = 2;
+		doReplace(comp, {cp: 0});
+		expect(comp.state.gp).toBe(0);
+	});
+
+	it("Keeps the state of items which stay, and removes modifiers of those which do not", () => {
+		const comp = new CharacterSheetComponent();
+		doReplace(comp, {names: ["Mace", "Spear"]});
+		const [mace, spear] = comp.state.inventory.map(it => it.id);
+		comp.updateCollectionItem("inventory", mace, {isEquipped: true});
+		[mace, spear].forEach(id => comp.addCollectionItem("modifiers", {target: `weaponAttack:${id}`, mode: "bonus", value: 1, note: "", isActive: true}));
+		doReplace(comp, {names: ["Mace"]});
+		expect(comp.state.inventory.map(it => [it.id, it.entity.isEquipped])).toEqual([[mace, true]]);
+		expect(comp.state.modifiers.map(it => it.entity.target)).toEqual([`weaponAttack:${mace}`]);
+	});
+
+	it("Remembers the options, and removes everything", () => {
+		const comp = new CharacterSheetComponent();
+		doReplace(comp, {names: ["Book"], cp: 800, hash: "acolyte_xphb", options: {0: "A"}, choices: {}});
+		expect(CharacterSheetStartingEquipment.getRecord({state: comp.state, origin})).toMatchObject({hash: "acolyte_xphb", options: {0: "A"}});
+		CharacterSheetStartingEquipment.doRemove({comp, origin});
+		expect([getItems(comp), comp.state.gp, comp.state.startingEquipmentAdded]).toEqual([[], 0, {}]);
+	});
+
+	it("Has no record for equipment added by earlier versions", () => {
+		const comp = new CharacterSheetComponent();
+		comp.state.startingEquipmentAdded = {background: true};
+		expect(CharacterSheetStartingEquipment.getRecord({state: comp.state, origin})).toBe(null);
+		doReplace(comp, {names: ["Book"]});
+		expect(getItems(comp)).toEqual([["Book", 1]]);
+		expect(CharacterSheetStartingEquipment.getRecord({state: comp.state, origin})).not.toBe(null);
+	});
+
+	it("Survives an export", async () => {
+		const manager = new CharacterSheetManager({storage: {pGet: async () => null, pSet: async () => {}}});
+		await manager.pInit();
+		const id = await manager.pCreate();
+		const ref = {page: "items.html", source: "XPHB", hash: "book_xphb", name: "Book"};
+		doReplace(manager.activeComponent, {names: [getEntity("Book", {ref})], cp: 800, hash: "acolyte_xphb", options: {0: "A"}, choices: {"0:A:1": "x|y"}});
+		await manager.pImport(manager.getExport(id));
+		doReplace(manager.activeComponent, {cp: 5000});
+		expect([getItems(manager.activeComponent), manager.activeComponent.state.gp]).toEqual([[], 50]);
 	});
 });

@@ -1,4 +1,4 @@
-import {ORIGIN__CLASS, SOURCE_KEY__CUSTOM} from "./charactersheet-consts.js";
+import {ORIGIN__CLASS, RECHARGE__REST_SHORT, SOURCE_KEY__CUSTOM} from "./charactersheet-consts.js";
 import {CharacterSheetPlay} from "./charactersheet-play.js";
 import {CharacterSheetUtil} from "./charactersheet-util.js";
 import {CharacterSheetUiModuleBase, CharacterSheetUiUtil} from "./charactersheet-ui-util.js";
@@ -15,7 +15,6 @@ export class CharacterSheetUiTabSpells extends CharacterSheetUiModuleBase {
 
 	render (parent) {
 		this._dispSources = veT`<div></div>`;
-		this._dispSlots = veT`<div></div>`;
 		this._dispSpells = veT`<div></div>`;
 
 		CharacterSheetUiUtil.getField({
@@ -24,7 +23,7 @@ export class CharacterSheetUiTabSpells extends CharacterSheetUiModuleBase {
 			clazzBody: "ve-h-100 ve-overflow-y-auto",
 			controls: CharacterSheetUiUtil.getBtnAdd({title: "Add Spell", fnClick: () => this._pHandleClick_addSpell()}),
 			body: veT`<div>
-				<div class="ve-charsheet__columns ve-mb-2">${this._dispSources}${this._dispSlots}</div>
+				<div class="ve-mb-3">${this._dispSources}</div>
 				${this._dispSpells}
 			</div>`,
 		})
@@ -78,40 +77,54 @@ export class CharacterSheetUiTabSpells extends CharacterSheetUiModuleBase {
 
 		this._doIfChanged({
 			ident: "sources",
-			data: derived.spellcasting.map(it => [it.sourceKey, it.name, it.ability, it.dc.total, it.attack.total]),
+			data: [
+				derived.spellcasting.map(it => [it.sourceKey, it.name, it.ability, it.dc.total, it.attack.total]),
+				derived.casters.map(caster => this.constructor.getCounts({spells, caster})),
+			],
 			fn: () => this._update_sources(ctx),
 		});
 		this._fnsUpdateSources.forEach(fn => fn(ctx));
 
 		this._doIfChanged({
-			ident: "slots",
-			data: [derived.slots, derived.pactSlots, state.slotsSpent, state.pactSlotsSpent, this._getCasterCounts(ctx)],
-			fn: () => this._update_slots(ctx),
-		});
-
-		this._doIfChanged({
 			ident: "spells",
-			data: [spells.map(({ent, ...rest}) => [rest, ent?.name]), state.freeCastsSpent],
+			data: [
+				spells.map(({ent, ...rest}) => [rest, ent?.name]),
+				state.freeCastsSpent,
+				derived.slots,
+				derived.pactSlots,
+				state.slotsSpent,
+				state.pactSlotsSpent,
+			],
 			fn: () => this._update_spells(ctx),
 		});
 	}
 
-	_getCasterCounts ({spells, derived: {casters}}) {
-		return casters.map(caster => ({name: caster.name, ...this.constructor.getCounts({spells, caster})}));
+	_getSourceGroups ({spells, derived: {spellcasting, casters}}) {
+		const groups = [];
+		spellcasting
+			.forEach(source => {
+				const caster = casters.find(it => it.origin === source.sourceKey);
+				const key = [source.ability, source.dc.total, source.attack.total].join("__");
+
+				const group = groups.find(it => it.key === key && !(it.counts && caster));
+				const counts = caster ? this.constructor.getCounts({spells, caster}) : null;
+				if (!group) return groups.push({key, source, names: [source.name], counts});
+
+				group.names.push(source.name);
+				group.counts ||= counts;
+			});
+		return groups;
 	}
 
 	_update_sources (ctx) {
 		this._fnsUpdateSources = [];
 		this._dispSources.vee.empty();
 
-		const {spellcasting} = ctx.derived;
-		if (!spellcasting.length) return CharacterSheetUiUtil.getMuted("No spellcasting").vee.appendTo(this._dispSources);
+		const groups = this._getSourceGroups(ctx);
+		if (!groups.length) return CharacterSheetUiUtil.getMuted("No spellcasting").vee.appendTo(this._dispSources);
 
-		const getKey = it => [it.ability, it.dc.total, it.attack.total].join("__");
-		const isUniform = spellcasting.map(getKey).unique().length === 1;
-
-		(isUniform ? [spellcasting[0]] : spellcasting)
-			.forEach(({sourceKey, name, ability}) => {
+		groups
+			.forEach(({source: {sourceKey, name, ability}, names, counts}) => {
 				const getSource = ctx => ctx.derived.spellcasting.find(it => it.sourceKey === sourceKey);
 				const dc = CharacterSheetUiValue.getEle({ui: this._ui, name: `${name} Spell Save DC`, fnGetValue: ctx => getSource(ctx)?.dc});
 				const attack = CharacterSheetUiValue.getEle({ui: this._ui, name: `${name} Spell Attack`, fnGetValue: ctx => getSource(ctx)?.attack, fnFormat: UiUtil.intToBonus});
@@ -125,134 +138,160 @@ export class CharacterSheetUiTabSpells extends CharacterSheetUiModuleBase {
 					},
 				);
 
-				CharacterSheetUiUtil.getRow({
-					name: `${isUniform ? "" : `${name.qq()}: `}${Parser.attAbvToFull(ability)}`,
-					value: veT`<div class="ve-flex-v-center"><span class="ve-muted ve-mr-1">Save DC</span>${dc.ele}<span class="ve-ml-3 ve-mr-1">${roller.ele}</span>${attack.ele}</div>`,
-				})
+				const ptsCounts = [
+					{label: "Cantrips", count: counts?.cantrips},
+					{label: "Prepared", count: counts?.prepared},
+				]
+					.filter(({count}) => count && (count.max != null || count.current))
+					.map(({label, count}) => `<div class="ve-ml-3 ve-no-wrap"><span class="ve-muted">${label}</span> ${this.constructor.getCountDisplay(count)}</div>`);
+
+				veT`<div class="ve-charsheet__row ve-split-v-center ve-flex-wrap ve-bb-1p">
+					<div class="ve-mr-2">${names.join(", ").qq()} <span class="ve-muted">(${Parser.attAbvToFull(ability)})</span></div>
+					<div class="ve-flex-v-center ve-flex-wrap">
+						${ptsCounts}
+						<div class="ve-ml-3 ve-no-wrap"><span class="ve-muted">Save DC</span> ${dc.ele}</div>
+						<div class="ve-ml-3 ve-no-wrap">${roller.ele} ${attack.ele}</div>
+					</div>
+				</div>`
 					.vee.appendTo(this._dispSources);
 			});
 	}
 
-	_update_slots (ctx) {
-		const {state, derived} = ctx;
-		this._dispSlots.vee.empty();
-
-		const counts = this._getCasterCounts(ctx);
-		counts
-			.flatMap(({name, cantrips, prepared}) => [
-				{name, label: "Cantrips", count: cantrips},
-				{name, label: "Prepared", count: prepared},
-			])
-			.filter(({count}) => count.max != null || count.current)
-			.forEach(({name, label, count}) => {
-				CharacterSheetUiUtil.getRow({
-					name: `${counts.length > 1 ? `${name.qq()} ` : ""}${label}`,
-					value: this.constructor.getCountDisplay(count),
-				})
-					.vee.appendTo(this._dispSlots);
-			});
-
-		derived.slots
-			.forEach((count, ix) => {
-				if (!count) return;
-				const level = ix + 1;
-				CharacterSheetUiUtil.getRow({
-					name: `${Parser.spLevelToFull(level)}-Level Slots`,
-					value: CharacterSheetUiUtil.getPips({
-						count,
-						spent: state.slotsSpent[level] || 0,
-						title: `Use ${Parser.spLevelToFull(level)}-level slot`,
-						fnSet: value => this._comp.setObjectValue("slotsSpent", `${level}`, value || null),
-					}),
-				})
-					.vee.appendTo(this._dispSlots);
-			});
-
-		if (!derived.pactSlots) return;
-		CharacterSheetUiUtil.getRow({
-			name: `Pact Magic Slots (${Parser.spLevelToFull(derived.pactSlots.level)})`,
-			value: CharacterSheetUiUtil.getPips({
-				count: derived.pactSlots.count,
-				spent: state.pactSlotsSpent,
-				title: "Use Pact Magic slot",
-				fnSet: value => this._comp.state.pactSlotsSpent = value,
-			}),
-		})
-			.vee.appendTo(this._dispSlots);
-	}
-
 	/* -------------------------------------------- */
 
-	_update_spells (ctx) {
-		this._dispSpells.vee.empty();
+	_getEleSlots ({ctx: {state, derived}, level}) {
+		const eles = [];
 
-		const byLevel = {};
-		ctx.spells.forEach(it => (byLevel[it.ent?.level ?? -1] ||= []).push(it));
-
-		Object.entries(byLevel)
-			.sort(([lvlA], [lvlB]) => SortUtil.ascSort(Number(lvlA), Number(lvlB)))
-			.forEach(([lvl, spells]) => {
-				const level = Number(lvl);
-				const rows = spells
-					.sort((a, b) => SortUtil.ascSortLower(a.ent?.name ?? a.ref.name, b.ent?.name ?? b.ref.name))
-					.map(spellMeta => this._getRow({ctx, spellMeta}));
-
-				veT`<div class="ve-mb-2">
-					<div class="ve-charsheet__group-header">${level < 0 ? "Not Found" : level ? `${Parser.spLevelToFull(level)} Level` : "Cantrips"}</div>
-					<table class="ve-charsheet__table ve-w-100 stripe-even-table">
-						<thead><tr><th class="ve-w-48p">${level > 0 ? "Prep." : ""}</th><th>Name</th><th>Time</th><th>Range</th><th title="Concentration/Ritual/Material">C/R/M</th><th>Source</th><th></th></tr></thead>
-						<tbody>${rows}</tbody>
-					</table>
-				</div>`
-					.vee.appendTo(this._dispSpells);
+		const count = derived.slots[level - 1];
+		if (count) {
+			eles.push({
+				label: "Slots",
+				pips: CharacterSheetUiUtil.getPips({
+					count,
+					spent: state.slotsSpent[level] || 0,
+					title: `Use ${Parser.spLevelToFull(level)}-level slot`,
+					fnSet: value => this._comp.setObjectValue("slotsSpent", `${level}`, value || null),
+				}),
 			});
+		}
+
+		if (derived.pactSlots?.level === level) {
+			eles.push({
+				label: "Pact Magic Slots",
+				pips: CharacterSheetUiUtil.getPips({
+					count: derived.pactSlots.count,
+					spent: state.pactSlotsSpent,
+					title: "Use Pact Magic slot",
+					fnSet: value => this._comp.state.pactSlotsSpent = value,
+				}),
+			});
+		}
+
+		return eles.map(({label, pips}) => veT`<div class="ve-flex-v-center ve-ml-3"><span class="ve-muted ve-small ve-mr-2">${label}</span>${pips}</div>`);
 	}
 
-	_getRow ({ctx, spellMeta}) {
-		const {id, uid, ref, ent, isGranted, isPreparable, isPrepared, freeCasts, sourceKey, sourceName} = spellMeta;
+	static _isPreparable ({ent, isGranted, isPreparable}) { return !!ent?.level && (!isGranted || isPreparable); }
+
+	_getColumns (ctx) {
+		const {spells} = ctx;
+		return [
+			spells.some(it => this.constructor._isPreparable(it)) ? {header: "Prep.", clazz: "ve-w-60p", fnGetCell: it => this._getCell_prepared(it)} : null,
+			{header: "Name", fnGetCell: ({ref, ent}) => CharacterSheetUiUtil.getLink({ref, ent})},
+			{header: "Time", fnGetCell: ({ent}) => ent ? PageFilterSpells.getTblTimeStr(ent.time[0]) : ""},
+			{header: "Range", clazz: "ve-no-wrap", fnGetCell: ({ent}) => ent ? Parser.spRangeToFull(ent.range) : ""},
+			{header: "Notes", clazz: "ve-mobile-sm__hidden", fnGetCell: it => this._getCell_notes(it)},
+			spells.some(it => it.freeCasts) ? {header: "Free Casts", fnGetCell: it => this._getCell_freeCasts({ctx, spellMeta: it})} : null,
+			{header: "Source", clazz: "ve-mobile-sm__hidden", fnGetCell: ({sourceName}) => sourceName.qq()},
+			spells.some(it => !it.isGranted) ? {header: "", clazz: "ve-text-right", fnGetCell: it => this._getCell_delete(it)} : null,
+		]
+			.filter(Boolean);
+	}
+
+	_update_spells (ctx) {
+		const {spells, derived} = ctx;
+		this._dispSpells.vee.empty();
+
+		const levels = [
+			...spells.map(it => it.ent?.level ?? -1),
+			...derived.slots.map((count, ix) => count ? ix + 1 : null).filter(Boolean),
+			...derived.pactSlots ? [derived.pactSlots.level] : [],
+		]
+			.unique()
+			.sort(SortUtil.ascSort);
+		if (!levels.length) return;
+
+		const columns = this._getColumns(ctx);
+
+		const bodies = levels
+			.map(level => {
+				const rows = spells
+					.filter(it => (it.ent?.level ?? -1) === level)
+					.sort((a, b) => SortUtil.ascSortLower(a.ent?.name ?? a.ref.name, b.ent?.name ?? b.ref.name))
+					.map(spellMeta => veT`<tr>${columns.map(({clazz = "", fnGetCell}) => veT`<td class="${clazz}">${fnGetCell(spellMeta)}</td>`)}</tr>`);
+
+				return veT`<tbody>
+					<tr><td colspan="${columns.length}" class="ve-bb-1p ve-pt-3">
+						<div class="ve-flex-v-center ve-flex-wrap">
+							<div class="ve-charsheet__group-header">${level < 0 ? "Not Found" : level ? `${Parser.spLevelToFull(level)} Level` : "Cantrips"}</div>
+							<div class="ve-flex-v-center ve-flex-wrap">${this._getEleSlots({ctx, level})}</div>
+						</div>
+					</td></tr>
+					${rows}
+				</tbody>`;
+			});
+
+		veT`<table class="ve-charsheet__table ve-w-100 stripe-even-table">
+			${spells.length ? veT`<thead><tr>${columns.map(({header, clazz = ""}) => `<th class="${clazz}">${header}</th>`)}</tr></thead>` : null}
+			${bodies}
+		</table>`
+			.vee.appendTo(this._dispSpells);
+	}
+
+	_getCell_prepared (spellMeta) {
+		const {id, ent, isPreparable, isPrepared} = spellMeta;
+		if (!ent?.level) return "";
+		if (!this.constructor._isPreparable(spellMeta)) return `<span class="ve-muted" title="Always prepared">Always</span>`;
+
+		return CharacterSheetUiUtil.getPips({
+			count: 1,
+			spent: isPrepared ? 1 : 0,
+			title: `Prepare ${ent.name}`,
+			fnSet: value => isPreparable
+				? this._comp.setObjectValue("spellsPrepared", CharacterSheetPlay.getSpellKey(spellMeta), value ? true : null)
+				: this._comp.updateCollectionItem("spells", id, {isPrepared: !!value}),
+		});
+	}
+
+	_getCell_notes ({ent}) {
+		if (!ent) return "";
+		return [
+			ent.duration?.some(it => it.concentration) ? "Concentration" : null,
+			ent.meta?.ritual ? "Ritual" : null,
+			ent.components?.m ? `<span class="ve-help-subtle" title="${`${ent.components.m.text || ent.components.m}`.qq()}">Material</span>` : null,
+		]
+			.filter(Boolean)
+			.join(", ");
+	}
+
+	_getCell_freeCasts ({ctx, spellMeta}) {
+		const {ref, ent, freeCasts} = spellMeta;
+		if (!freeCasts) return "";
 
 		const keySpell = CharacterSheetPlay.getSpellKey(spellMeta);
+		const pips = CharacterSheetUiUtil.getPips({
+			count: freeCasts.count,
+			spent: ctx.state.freeCastsSpent[keySpell] || 0,
+			title: `Cast ${CharacterSheetUtil.getRefDisplayName({ref, ent})} without a slot`,
+			fnSet: value => this._comp.setObjectValue("freeCastsSpent", keySpell, value || null),
+		});
+		return veT`<div class="ve-flex-v-center">${pips}<span class="ve-muted ve-small ve-no-wrap ve-ml-1 ve-mobile-sm__hidden">${freeCasts.recharge === RECHARGE__REST_SHORT ? "Short Rest" : "Long Rest"}</span></div>`;
+	}
 
-		const ptPrepared = !ent?.level
-			? ""
-			: isGranted && !isPreparable
-				? `<span title="Always prepared">Always</span>`
-				: CharacterSheetUiUtil.getPips({
-					count: 1,
-					spent: isPrepared ? 1 : 0,
-					title: `Prepare ${ent.name}`,
-					fnSet: value => isPreparable
-						? this._comp.setObjectValue("spellsPrepared", keySpell, value ? true : null)
-						: this._comp.updateCollectionItem("spells", id, {isPrepared: !!value}),
-				});
-
-		const ptFreeCasts = freeCasts
-			? CharacterSheetUiUtil.getPips({
-				count: freeCasts.count,
-				spent: ctx.state.freeCastsSpent[keySpell] || 0,
-				title: `Cast ${CharacterSheetUtil.getRefDisplayName({ref, ent})} without a slot`,
-				fnSet: value => this._comp.setObjectValue("freeCastsSpent", keySpell, value || null),
-			})
-			: null;
-
-		const flags = ent
-			? [
-				ent.duration?.some(it => it.concentration) ? `<span title="Concentration">C</span>` : null,
-				ent.meta?.ritual ? `<span title="Ritual">R</span>` : null,
-				ent.components?.m ? `<span title="Material: ${`${ent.components.m.text || ent.components.m}`.qq()}">M</span>` : null,
-			]
-				.filter(Boolean)
-				.join(", ")
-			: "";
-
-		return veT`<tr>
-			<td>${ptPrepared}</td>
-			<td><div class="ve-flex-v-center">${CharacterSheetUiUtil.getLink({ref, ent})}${ptFreeCasts ? veT`<div class="ve-ml-2">${ptFreeCasts}</div>` : null}</div></td>
-			<td>${ent ? PageFilterSpells.getTblTimeStr(ent.time[0]) : ""}</td>
-			<td>${ent ? Parser.spRangeToFull(ent.range) : ""}</td>
-			<td>${flags}</td>
-			<td>${sourceName.qq()}</td>
-			<td class="ve-text-right">${isGranted ? "" : CharacterSheetUiUtil.getBtnDelete({title: `Delete ${CharacterSheetUtil.getRefDisplayName({ref, ent})}`, fnClick: () => this._comp.removeCollectionItem("spells", id)})}</td>
-		</tr>`;
+	_getCell_delete ({id, ref, ent, isGranted}) {
+		if (isGranted) return "";
+		return CharacterSheetUiUtil.getBtnDelete({
+			title: `Delete ${CharacterSheetUtil.getRefDisplayName({ref, ent})}`,
+			fnClick: () => this._comp.removeCollectionItem("spells", id),
+		});
 	}
 }

@@ -2,6 +2,7 @@
 
 @layer vetools {
 	.ve-charsheet {
+		$gap: vars.$spacer * 0.5;
 		$w-col-abilities: 250px;
 		$w-col-tabs: 34px;
 
@@ -56,13 +57,13 @@
 		&__header-main {
 			display: grid;
 			grid-template-columns: minmax(210px, 1.5fr) 110px minmax(260px, 1.7fr) 110px 150px;
-			gap: 8px;
+			gap: $gap;
 		}
 
 		&__header-sub {
 			display: grid;
 			grid-template-columns: repeat(7, minmax(0, 1fr));
-			gap: 8px;
+			gap: $gap;
 		}
 
 		&__box {
@@ -123,7 +124,7 @@
 			flex-grow: 1;
 			grid-template-columns: auto minmax(0, 1fr) $w-col-tabs;
 			grid-template-rows: minmax(0, 1fr);
-			gap: 8px;
+			gap: $gap;
 		}
 
 		&__col-abilities {
@@ -133,7 +134,7 @@
 
 		&__abilities {
 			display: grid;
-			gap: 6px;
+			gap: $gap;
 		}
 
 		&__ability {
@@ -166,7 +167,7 @@
 		&__columns {
 			display: grid;
 			grid-template-columns: repeat(2, minmax(0, 1fr));
-			gap: 8px;
+			gap: $gap;
 			align-items: start;
 		}
 
@@ -195,7 +196,7 @@
 		}
 
 		&__tabs {
-			margin: 8px -13px 0 -8px;
+			margin: 8px -13px 0 (-$gap);
 		}
 
 		&__tab {

@@ -1,4 +1,4 @@
-import {ORIGIN__CLASS} from "./charactersheet-consts.js";
+import {KEY__UNARMED_STRIKE, ORIGIN__CLASS} from "./charactersheet-consts.js";
 
 export class CharacterSheetUtil {
 	static _GROUP_TO_DISPLAY = {
@@ -56,6 +56,26 @@ export class CharacterSheetUtil {
 		return entity.sourceKey !== ORIGIN__CLASS || state.levels.some(it => it.entity.ref?.hash === entity.classHash);
 	}
 
+	static getSpellDamageDice ({ent, level}) {
+		const scalings = [ent.scalingLevelDice].flat().filter(Boolean);
+		if (scalings.length) {
+			return scalings
+				.map(({scaling}) => scaling[Math.max(...Object.keys(scaling).map(Number).filter(it => it <= Math.max(1, level)))])
+				.filter(Boolean);
+		}
+		return [...JSON.stringify(ent.entries || []).matchAll(/{@damage ([^|}]+)/g)]
+			.map(([, dice]) => dice.trim())
+			.unique();
+	}
+
+	static getProficiencySources ({grants, type, values}) {
+		return grants.proficiencies
+			.filter(it => it.type === type && values.includes(it.value))
+			.map(({origin}) => grants.originToName[origin])
+			.filter(Boolean)
+			.unique();
+	}
+
 	static isClassOrigin (origin) { return origin === ORIGIN__CLASS || origin.startsWith(`${ORIGIN__CLASS}:`); }
 
 	static getSubclassUid (ent) { return `${ent.shortName}|${ent.source}`.toLowerCase(); }
@@ -81,6 +101,8 @@ export class CharacterSheetUtil {
 		};
 	}
 
+	static getModifierReason ({note, source = null}) { return [source?.name, note].filter(Boolean).join(", "); }
+
 	static getGroupDisplayAll (group) { return this._GROUP_TO_DISPLAY_ALL[group] || this._GROUP_TO_DISPLAY[group]; }
 
 	static getTargetDisplay ({target, state, derived}) {
@@ -98,6 +120,7 @@ export class CharacterSheetUtil {
 	}
 
 	static _getTargetDisplay_weapon ({state, key, suffix}) {
+		if (key === KEY__UNARMED_STRIKE) return `Unarmed Strike ${suffix}`;
 		const item = state.inventory.find(it => it.id === key);
 		return item ? `${item.entity.name} ${suffix}` : null;
 	}

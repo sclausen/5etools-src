@@ -1,6 +1,9 @@
 import {
 	AC_FORMULA__STANDARD,
 	AC_FORMULAS,
+	KEY__UNARMED_STRIKE,
+	MAX_ABILITY_SCORE,
+	MAX_ABILITY_SCORE__ITEM,
 	MAX_ATTUNED,
 	MAX_LEVEL,
 	MODIFIER_MODE__BONUS,
@@ -11,6 +14,7 @@ import {
 	PROF_LEVEL__NONE,
 	PROF_LEVEL__PROFICIENT,
 } from "./charactersheet-consts.js";
+import {CharacterSheetClassResources} from "./charactersheet-classresources.js";
 import {CharacterSheetLevels} from "./charactersheet-levels.js";
 import {CharacterSheetUtil} from "./charactersheet-util.js";
 
@@ -44,7 +48,6 @@ class _CharacterSheetCalculatorRun {
 		this._grants = grants;
 
 		this._level = state.levels.length;
-		this._proficiencyBonus = CharacterSheetUtil.getProficiencyBonus(this._level);
 
 		this._casters = this._getCasters();
 
@@ -56,6 +59,8 @@ class _CharacterSheetCalculatorRun {
 			.map(({id, entity}) => ({id, entity, ent: resolved.items[id] || null}));
 		this._itemsEquipped = this._items.filter(it => it.ent && it.entity.isEquipped);
 		this._itemsActive = this._itemsEquipped.filter(it => !it.ent.reqAttune || it.entity.isAttuned);
+
+		this._proficiencyBonus = CharacterSheetUtil.getProficiencyBonus(this._level) + this._getPartsItemBonus("bonusProficiencyBonus").map(it => it.value).sum();
 
 		this._abilities = Parser.ABIL_ABVS
 			.mergeMap(ab => {
@@ -77,7 +82,36 @@ class _CharacterSheetCalculatorRun {
 					return {label, value};
 				})
 				.filter(it => it.value),
+			...this._getPartsAbilityScoreItems({ab, fnGetTotal: () => total, fnAdd: value => total += value}),
 		];
+	}
+
+	_getPartsAbilityScoreItems ({ab, fnGetTotal, fnAdd}) {
+		const getParts = fnGetValue => this._itemsActive
+			.map(({ent}) => {
+				const value = fnGetValue(ent.ability || {});
+				fnAdd(value);
+				return {label: ent.name, value};
+			})
+			.filter(it => it.value);
+
+		return [
+			...getParts(ability => {
+				const amount = Number(ability[ab]) || 0;
+				const max = amount > 2 ? MAX_ABILITY_SCORE__ITEM : MAX_ABILITY_SCORE;
+				return amount > 0 ? Math.min(amount, Math.max(0, max - fnGetTotal())) : amount;
+			}),
+			...getParts(ability => Math.max(0, (ability.static?.[ab] || 0) - fnGetTotal())),
+		];
+	}
+
+	/* -------------------------------------------- */
+
+	_isArmoredOrShielded () {
+		return this._itemsEquipped.some(({ent}) => {
+			const typeAbv = this.constructor._getItemTypeAbv(ent);
+			return typeAbv === Parser.ITM_TYP_ABV__SHIELD || this.constructor._ITM_TYP_ABVS__ARMOR.has(typeAbv);
+		});
 	}
 
 	/* -------------------------------------------- */
@@ -106,9 +140,11 @@ class _CharacterSheetCalculatorRun {
 
 	_getPartAbility (ab) { return {label: Parser.attAbvToFull(ab), value: this._abilities[ab].mod}; }
 
-	_getPartProficiency (profLevel) {
+	_getPartProficiency (profLevel, {isProfOverridden = false, profSources = []} = {}) {
 		if (!profLevel) return null;
-		return {label: profLevel > PROF_LEVEL__PROFICIENT ? "Expertise" : "Proficiency", value: this._proficiencyBonus * profLevel};
+		const ptSource = isProfOverridden ? "set by hand" : profSources.join(", ");
+		const name = profLevel > PROF_LEVEL__PROFICIENT ? "Expertise" : "Proficiency";
+		return {label: `${name}${ptSource ? ` (${ptSource})` : ""}`, value: this._proficiencyBonus * profLevel};
 	}
 
 	_getPartsItemBonus (prop) {
@@ -117,11 +153,12 @@ class _CharacterSheetCalculatorRun {
 			.filter(it => it.value);
 	}
 
-	_getProfMeta ({group, key, profLevelBase}) {
+	_getProfMeta ({group, key, profLevelBase, profSources = []}) {
 		const override = this._state.proficiencyOverrides[CharacterSheetUtil.getTarget({group, key})];
 		return {
 			profLevel: override ?? profLevelBase,
 			profLevelBase,
+			profSources,
 			isProfOverridden: override != null && override !== profLevelBase,
 		};
 	}
@@ -148,7 +185,13 @@ class _CharacterSheetCalculatorRun {
 			abilities: this._abilities,
 			saves,
 			skills,
-			initiative: this._getValue({parts: [this._getPartAbility("dex")], group: "initiative"}),
+			initiative: this._getValue({
+				parts: [
+					this._getPartAbility("dex"),
+					...this._getPartsItemBonus("bonusAbilityCheck"),
+				],
+				group: "initiative",
+			}),
 			passivePerception: this._getValue({
 				parts: [{label: "Base", value: 10}, {label: "Perception", value: skills.perception.total}],
 				group: "passivePerception",
@@ -161,6 +204,8 @@ class _CharacterSheetCalculatorRun {
 			defenses: this._getDefenses(),
 			senses: this._getSenses(),
 			weapons: this._getWeapons(),
+			unarmedStrike: this._getUnarmedStrike(),
+			resources: CharacterSheetClassResources.getResources({classes: this._grants.classes, state: this._state}),
 			...this._getSpellcastingMeta(),
 			weight: this._getWeight(),
 			attunement: {
@@ -173,10 +218,10 @@ class _CharacterSheetCalculatorRun {
 	/* -------------------------------------------- */
 
 	_getSave (ab) {
-		const profMeta = this._getProfMeta({group: "save", key: ab, profLevelBase: this._getProfLevelBase({type: "save", value: ab})});
+		const profMeta = this._getProfMeta({group: "save", key: ab, profLevelBase: this._getProfLevelBase({type: "save", value: ab}), profSources: CharacterSheetUtil.getProficiencySources({grants: this._grants, type: "save", values: [ab]})});
 		return {
 			...this._getValue({
-				parts: [this._getPartAbility(ab), this._getPartProficiency(profMeta.profLevel), ...this._getPartsItemBonus("bonusSavingThrow")],
+				parts: [this._getPartAbility(ab), this._getPartProficiency(profMeta.profLevel, profMeta), ...this._getPartsItemBonus("bonusSavingThrow")],
 				group: "save",
 				key: ab,
 				isGrouped: true,
@@ -186,10 +231,14 @@ class _CharacterSheetCalculatorRun {
 	}
 
 	_getSkill ({skill, ab}) {
-		const profMeta = this._getProfMeta({group: "skill", key: skill, profLevelBase: this._getProfLevelBase({type: "skill", value: skill})});
+		const profMeta = this._getProfMeta({group: "skill", key: skill, profLevelBase: this._getProfLevelBase({type: "skill", value: skill}), profSources: CharacterSheetUtil.getProficiencySources({grants: this._grants, type: "skill", values: [skill]})});
 		return {
 			...this._getValue({
-				parts: [this._getPartAbility(ab), this._getPartProficiency(profMeta.profLevel)],
+				parts: [
+					this._getPartAbility(ab),
+					this._getPartProficiency(profMeta.profLevel, profMeta),
+					...this._getPartsItemBonus("bonusAbilityCheck"),
+				],
 				group: "skill",
 				key: skill,
 				isGrouped: true,
@@ -201,30 +250,63 @@ class _CharacterSheetCalculatorRun {
 	_getSpeedMeta () {
 		const {species} = this._resolved;
 		const walk = typeof species?.speed === "number" ? species.speed : species?.speed?.walk;
-		const others = typeof species?.speed === "object"
-			? Object.entries(species.speed)
-				.filter(([mode, value]) => mode !== "walk" && value)
-				.map(([mode, value]) => `${mode.toTitleCase()} ${typeof value === "number" ? `${value} ft.` : "equal to Speed"}`)
-			: [];
+		const base = {label: species && walk != null ? species.name : "Default", value: walk ?? this.constructor._DEFAULT_SPEED};
+
+		const speed = this._getValue({
+			parts: [
+				base,
+				...this._itemsActive.map(({ent}) => ({label: ent.name, value: Math.max(0, (ent.modifySpeed?.static?.walk || 0) - base.value)})).filter(it => it.value),
+				...this._getPartsSpeedClassTable(),
+				...this._itemsActive.map(({ent}) => ({label: ent.name, value: ent.modifySpeed?.bonus?.walk ?? ent.modifySpeed?.bonus?.["*"]})).filter(it => it.value),
+				...this._getPartsSpeedArmor(),
+			],
+			group: "speed",
+		});
+
+		const modeToSpeed = {};
+		const add = (mode, value) => modeToSpeed[mode] = Math.max(modeToSpeed[mode] || 0, value);
+
+		if (typeof species?.speed === "object") {
+			Object.entries(species.speed)
+				.filter(([mode, value]) => mode !== "walk" && (value === true || typeof value === "number"))
+				.forEach(([mode, value]) => add(mode, value === true ? speed.total : value));
+		}
+		this._itemsActive.forEach(({ent}) => {
+			Object.entries(ent.modifySpeed?.equal || {}).filter(([, to]) => to === "walk").forEach(([mode]) => add(mode, speed.total));
+			Object.entries(ent.modifySpeed?.static || {}).filter(([mode]) => mode !== "walk").forEach(([mode, value]) => add(mode, value));
+		});
 
 		return {
-			speed: this._getValue({
-				parts: [{label: species && walk != null ? species.name : "Default", value: walk ?? this.constructor._DEFAULT_SPEED}],
-				group: "speed",
-			}),
-			speedsOther: others,
+			speed,
+			speedsOther: Object.entries(modeToSpeed).map(([mode, value]) => `${mode.toTitleCase()} ${value} ft.`),
 		};
+	}
+
+	_getPartsSpeedClassTable () {
+		if (this._isArmoredOrShielded()) return [];
+		return this._grants.classes
+			.flatMap(({ent, level}) => (ent?.classTableGroups || [])
+				.flatMap(group => (group.rows?.[level - 1] || [])
+					.map((cell, ix) => cell?.type === "bonusSpeed" && cell.value ? {label: group.colLabels?.[ix] || ent.name, value: cell.value} : null)
+					.filter(Boolean)));
+	}
+
+	_getPartsSpeedArmor () {
+		const armor = this._itemsEquipped
+			.find(({ent}) => this.constructor._ITM_TYP_ABVS__ARMOR.has(this.constructor._getItemTypeAbv(ent)) && Number(ent.strength) > this._abilities.str.score.total);
+		return armor ? [{label: `${armor.ent.name} (Strength ${armor.ent.strength})`, value: -10}] : [];
 	}
 
 	_getHpMax () {
 		const modCon = this._abilities.con.mod;
 		const parts = CharacterSheetLevels.getLevelMetas(this._state)
-			.map(({hash, hp, characterLevel}) => {
+			.map(levelMeta => {
+				const {hash, characterLevel} = levelMeta;
 				const cls = this._resolved.classes[hash];
 				const faces = cls?.hd?.faces;
 				if (!faces) return null;
 
-				const value = characterLevel === 1 ? faces : Math.min(hp ?? CharacterSheetLevels.getHpAverage(faces), faces);
+				const value = CharacterSheetLevels.getHpDie({levelMeta, faces});
 				return {label: `Level ${characterLevel}${this._grants.classes.length > 1 ? ` (${cls.name})` : ""}`, value: Math.max(1, value + modCon)};
 			});
 		return this._getValue({parts, group: "hpMax"});
@@ -241,14 +323,15 @@ class _CharacterSheetCalculatorRun {
 
 	_getDefenses () {
 		return Object.entries(this._grants.defenses)
-			.mergeMap(([prop, values]) => ({[prop]: values.unique().sort(SortUtil.ascSortLower)}));
+			.mergeMap(([prop, values]) => ({[prop]: [...values, ...this._itemsActive.flatMap(({ent}) => (ent[prop] || []).filter(it => typeof it === "string"))].unique().sort(SortUtil.ascSortLower)}));
 	}
 
 	_getSenses () {
-		const {species} = this._resolved;
+		const sources = [this._resolved.species, ...this._grants.feats.flatMap(({ent}) => ent?.senses || [])];
 		return this.constructor._SENSES
-			.filter(sense => species?.[sense])
-			.map(sense => `${sense.toTitleCase()} ${species[sense]} ft.`);
+			.map(sense => ({sense, range: Math.max(...sources.map(it => it?.[sense] || 0))}))
+			.filter(({range}) => range)
+			.map(({sense, range}) => `${sense.toTitleCase()} ${range} ft.`);
 	}
 
 	/* -------------------------------------------- */
@@ -332,7 +415,59 @@ class _CharacterSheetCalculatorRun {
 			});
 	}
 
+	static _RE_ITEM_UNARMED = /\bunarmed (?:power|prowess)\b/i;
+
+	_getMartialArtsFaces () {
+		if (this._isArmoredOrShielded()) return 0;
+		return Math.max(
+			0,
+			...this._grants.classes
+				.flatMap(({ent, level}) => (ent?.classTableGroups || [])
+					.map(group => group.rows?.[level - 1]?.[(group.colLabels || []).indexOf("Martial Arts")]?.toRoll?.[0]?.faces || 0)),
+		);
+	}
+
+	_getAbilityHighest (...abs) {
+		return abs.reduce((a, b) => this._abilities[b].mod > this._abilities[a].mod ? b : a);
+	}
+
+	_getUnarmedStrike () {
+		const faces = this._getMartialArtsFaces();
+		const ability = faces ? this._getAbilityHighest("str", "dex") : "str";
+		const partsItem = this._itemsActive
+			.filter(({ent}) => this.constructor._RE_ITEM_UNARMED.test(ent.name))
+			.map(({ent}) => ({label: ent.name, value: Number(ent.bonusWeapon)}))
+			.filter(it => it.value);
+
+		return {
+			id: KEY__UNARMED_STRIKE,
+			name: "Unarmed Strike",
+			profLevel: PROF_LEVEL__PROFICIENT,
+			attack: this._getValue({
+				parts: [this._getPartAbility(ability), this._getPartProficiency(PROF_LEVEL__PROFICIENT), ...partsItem],
+				group: "weaponAttack",
+				key: KEY__UNARMED_STRIKE,
+				isGrouped: true,
+			}),
+			damage: this._getValue({
+				parts: [this._getPartAbility(ability), faces ? null : {label: "Unarmed Strike", value: 1}, ...partsItem],
+				group: "weaponDamage",
+				key: KEY__UNARMED_STRIKE,
+				isGrouped: true,
+			}),
+			damageDice: faces ? `1d${faces}` : null,
+			damageDiceVersatile: null,
+			damageType: "B",
+			range: "5 ft.",
+			mastery: null,
+			isMasteryActive: false,
+		};
+	}
+
+	static _getFacesSingle (dice) { return Number(/^1?d(\d+)$/.exec(dice || "")?.[1]) || 0; }
+
 	_getWeapons () {
+		const facesMartialArts = this._getMartialArtsFaces();
 		const masteryNames = this._grants.masteries.map(it => it.split("|")[0].toLowerCase());
 
 		return this._itemsEquipped
@@ -342,10 +477,15 @@ class _CharacterSheetCalculatorRun {
 				const isRanged = this.constructor._getItemTypeAbv(ent) === Parser.ITM_TYP_ABV__RANGED_WEAPON;
 				const isFinesse = propertyAbvs.includes(Parser.ITM_PROP_ABV__FINESSE);
 
-				const isDex = isFinesse
-					? this._abilities.dex.mod > this._abilities.str.mod
-					: isRanged;
-				const ability = isDex ? "dex" : "str";
+				const isMonkWeapon = !!facesMartialArts
+					&& this.constructor._getItemTypeAbv(ent) === Parser.ITM_TYP_ABV__MELEE_WEAPON
+					&& (ent.weaponCategory === "simple" || propertyAbvs.includes(Parser.ITM_PROP_ABV__LIGHT));
+
+				const ability = isFinesse || isMonkWeapon
+					? this._getAbilityHighest("str", "dex")
+					: isRanged ? "dex" : "str";
+				const isMartialArtsDie = isMonkWeapon && facesMartialArts >= this.constructor._getFacesSingle(ent.dmg1);
+				const isVersatileBetter = ent.dmg2 && (!isMartialArtsDie || this.constructor._getFacesSingle(ent.dmg2) > facesMartialArts);
 				const profMeta = this._getProfMeta({
 					group: "weapon",
 					key: id,
@@ -362,7 +502,7 @@ class _CharacterSheetCalculatorRun {
 					name: ent.name,
 					...profMeta,
 					attack: this._getValue({
-						parts: [this._getPartAbility(ability), this._getPartProficiency(profMeta.profLevel), ...getPartsBonus(["bonusWeapon", "bonusWeaponAttack"])],
+						parts: [this._getPartAbility(ability), this._getPartProficiency(profMeta.profLevel, profMeta), ...getPartsBonus(["bonusWeapon", "bonusWeaponAttack"])],
 						group: "weaponAttack",
 						key: id,
 						isGrouped: true,
@@ -373,8 +513,8 @@ class _CharacterSheetCalculatorRun {
 						key: id,
 						isGrouped: true,
 					}),
-					damageDice: ent.dmg1,
-					damageDiceVersatile: ent.dmg2 ?? null,
+					damageDice: isMartialArtsDie ? `1d${facesMartialArts}` : ent.dmg1,
+					damageDiceVersatile: isVersatileBetter ? ent.dmg2 : null,
 					damageType: ent.dmgType ?? null,
 					range: ent.range ? `${ent.range} ft.` : propertyAbvs.includes(Parser.ITM_PROP_ABV__REACH) ? "10 ft." : "5 ft.",
 					mastery: ent.mastery?.length ? (ent.mastery[0].uid || ent.mastery[0]).split("|")[0] : null,

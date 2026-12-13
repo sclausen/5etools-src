@@ -65,6 +65,7 @@ class _CharacterSheetBuilderStepOrigin extends CharacterSheetBuilderStepBase {
 			this._equipment = new CharacterSheetBuilderEquipment({
 				ui: this._ui,
 				origin: this._origin,
+				fnGetRef: state => this._getRef(state),
 				fnGetStartingEquipment: resolved => this._getEnt(resolved)?.startingEquipment,
 			});
 			this._equipment.render(wrp);
@@ -123,11 +124,14 @@ export class CharacterSheetBuilderStepClass extends _CharacterSheetBuilderStepOr
 	_getDataDescription ({grants}) { return grants.classes.map(({hash, level, subclassName}) => [hash, level, subclassName]); }
 
 	_getElesDescription ({ctx}) {
-		const features = ctx.grants.classes.flatMap(meta => CharacterSheetUiTabFeatures.getFeatures({meta}));
-		return [
-			CharacterSheetUiTabFeatures.getDispExpertise(features),
-			...features.map(feature => CharacterSheetUiUtil.getDispRendered(feature)),
-		]
+		return ctx.grants.classes
+			.flatMap(meta => {
+				const features = CharacterSheetUiTabFeatures.getFeatures({meta});
+				return [
+					CharacterSheetUiTabFeatures.getDispExpertise(features),
+					...features.map(feature => CharacterSheetUiUtil.getDispRendered(feature)),
+				];
+			})
 			.filter(Boolean);
 	}
 }

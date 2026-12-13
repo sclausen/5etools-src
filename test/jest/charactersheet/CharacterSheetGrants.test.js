@@ -159,6 +159,12 @@ describe("Spells", () => {
 		]);
 	});
 
+	it("Grants Hellish Rebuke to an infernal tiefling from level 3", () => {
+		const getUids = level => getCharacter({cls: "Monk", level, species: "Tiefling; Infernal Legacy"}).getGrants().spells.map(it => it.uid);
+		expect(getUids(2)).not.toContain("hellish rebuke|xphb");
+		expect(getUids(3)).toContain("hellish rebuke|xphb");
+	});
+
 	it("Withholds spells of higher levels", () => {
 		const char = getCharacter({cls: "Wizard", species: "Elf; Drow Lineage"});
 		expect(char.getGrants().spells.map(it => it.uid)).toEqual(["dancing lights|xphb"]);

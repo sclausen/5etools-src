@@ -52,7 +52,7 @@ export class CharacterSheetUiTabInventory extends CharacterSheetUiModuleBase {
 
 	static doAddItem ({comp, entity}) {
 		const existing = comp.state.inventory
-			.find(it => entity.ref && it.entity.ref?.hash === entity.ref.hash && !it.entity.isEquipped && !it.entity.isAttuned);
+			.find(it => entity.ref && it.entity.ref?.hash === entity.ref.hash && !it.entity.isEquipped && !it.entity.isAttuned && !it.entity.startingOrigin);
 		if (existing) return comp.updateCollectionItem("inventory", existing.id, {quantity: existing.entity.quantity + entity.quantity});
 		comp.addCollectionItem("inventory", entity);
 	}

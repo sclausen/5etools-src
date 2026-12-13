@@ -32,6 +32,7 @@ describe("CharacterSheetUtil", () => {
 		["save", "All Saving Throws"],
 		["skill:sleight of hand", "Sleight of Hand"],
 		["weaponAttack:mace", "Mace Attack"],
+		["weaponAttack:unarmed", "Unarmed Strike Attack"],
 		["weaponDamage:missing", "Weapon Damage"],
 		["spellDc:class", "Cleric Spell Save DC"],
 		["spellAttack:missing", "Spell Attack"],
@@ -41,6 +42,14 @@ describe("CharacterSheetUtil", () => {
 		const state = {inventory: [{id: "mace", entity: {name: "Mace"}}]};
 		const derived = {spellcasting: [{sourceKey: "class", name: "Cleric"}]};
 		expect(CharacterSheetUtil.getTargetDisplay({target, state, derived})).toBe(expected);
+	});
+
+	it("Collects the damage dice of a spell", () => {
+		const getDice = (ent, level) => CharacterSheetUtil.getSpellDamageDice({ent, level});
+		const fireBolt = {level: 0, scalingLevelDice: {scaling: {1: "1d10", 5: "2d10"}}, entries: ["{@damage 1d10}"]};
+		expect([getDice(fireBolt, 1), getDice(fireBolt, 6)]).toEqual([["1d10"], ["2d10"]]);
+		expect(getDice({level: 1, entries: ["Takes {@damage 2d10} Fire damage", {type: "entries", entries: ["{@damage 2d10} or {@damage 1d4}"]}]}, 5)).toEqual(["2d10", "1d4"]);
+		expect(getDice({level: 1, entries: ["None"]}, 5)).toEqual([]);
 	});
 
 	it("Applies class spells only for the class they were chosen for", () => {

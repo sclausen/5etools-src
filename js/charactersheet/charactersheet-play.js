@@ -117,6 +117,7 @@ export class CharacterSheetPlay {
 			slotsSpent: {},
 			pactSlotsSpent: 0,
 			freeCastsSpent: {},
+			classResourcesSpent: {},
 			...this._getDeathSavesCleared(),
 			exhaustion: Math.max(0, state.exhaustion - 1),
 			resources: this._getResourcesRecharged({state, recharges: [RECHARGE__REST_SHORT, RECHARGE__REST_LONG]}),

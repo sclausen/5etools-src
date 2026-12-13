@@ -13,6 +13,9 @@ export const AC_FORMULAS = {
 	"dex13": {name: "13 + DEX", base: 13, abilities: ["dex"]},
 };
 
+export const PAGE__CLASS_FEATURE = "classfeature";
+export const PAGE__SUBCLASS_FEATURE = "subclassfeature";
+
 export const ORIGIN__CLASS = "class";
 export const ORIGIN__BACKGROUND = "background";
 export const ORIGIN__SPECIES = "species";
@@ -31,8 +34,11 @@ export const RECHARGE__REST_LONG = "restLong";
 
 export const RECHARGES = [RECHARGE__REST_SHORT, RECHARGE__REST_LONG, RECHARGE__NONE];
 
+export const KEY__UNARMED_STRIKE = "unarmed";
+
 export const MAX_LEVEL = 20;
 export const MAX_ABILITY_SCORE = 20;
+export const MAX_ABILITY_SCORE__ITEM = 30;
 export const MIN_MULTICLASS_SCORE = 13;
 
 export const MULTICLASS_SPELL_SLOTS = [

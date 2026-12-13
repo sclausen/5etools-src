@@ -1,3 +1,4 @@
+import {PAGE__CLASS_FEATURE, PAGE__SUBCLASS_FEATURE} from "./charactersheet-consts.js";
 import {CharacterSheetUtil} from "./charactersheet-util.js";
 
 export class CharacterSheetUiUtil {
@@ -40,6 +41,29 @@ export class CharacterSheetUiUtil {
 
 		const attributes = Renderer.hover.getHoverElementAttributes({page: ref.page, source: ref.source, hash: ref.hash});
 		return veT`<a href="${`${ref.page}#${ref.hash}`.qq()}" ${attributes}>${name}</a>`;
+	}
+
+	static _getHrefClassFeature ({page, hash}) {
+		const {className, classSource, subclassShortName, subclassSource, level} = UrlUtil.autoDecodeHash(hash, {page});
+		const hashClass = UrlUtil.URL_TO_HASH_BUILDER[UrlUtil.PG_CLASSES]({name: className, source: classSource});
+		const statePart = UrlUtil.getClassesPageStatePart({
+			feature: {ixLevel: level - 1, ixFeature: 0},
+			...page === PAGE__SUBCLASS_FEATURE ? {subclass: {shortName: subclassShortName, source: subclassSource}} : {},
+		});
+		return `${UrlUtil.PG_CLASSES}#${hashClass}${HASH_PART_SEP}${statePart}`;
+	}
+
+	static getLinkModifierSource ({name, ref}) {
+		if (!ref) return veT`<span>${name.qq()}</span>`;
+
+		const href = [PAGE__CLASS_FEATURE, PAGE__SUBCLASS_FEATURE].includes(ref.page)
+			? this._getHrefClassFeature(ref)
+			: `${ref.page}#${ref.hash}`;
+		return veT`<a href="${href.qq()}" ${Renderer.hover.getHoverElementAttributes({page: ref.page, source: ref.source, hash: ref.hash})}>${name.qq()}</a>`;
+	}
+
+	static getDispModifierReason ({note, source = null}) {
+		return veT`<div class="ve-min-w-0">${source ? this.getLinkModifierSource(source) : null}${source && note ? ", " : ""}${note.qq()}</div>`;
 	}
 
 	static getRollerD20 ({name, display = name}) {

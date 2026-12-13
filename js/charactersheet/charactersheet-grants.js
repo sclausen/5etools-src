@@ -5,8 +5,10 @@ import {
 	ORIGIN_PREFIX__FEAT,
 	ORIGIN_PREFIX__SUBCLASS,
 	PROF_LEVEL__EXPERTISE,
+	PROF_LEVEL__NONE,
 	PROF_LEVEL__PROFICIENT,
 } from "./charactersheet-consts.js";
+import {CharacterSheetClassResources} from "./charactersheet-classresources.js";
 import {CharacterSheetLevels} from "./charactersheet-levels.js";
 import {CharacterSheetUtil} from "./charactersheet-util.js";
 
@@ -65,6 +67,7 @@ class _CharacterSheetGrantsResolver {
 				subclass: null,
 				subclassName: null,
 				originSubclass: `${ORIGIN_PREFIX__SUBCLASS}${meta.hash}`,
+				namesConsumed: [],
 			}));
 
 		this._proficiencies = [];
@@ -90,6 +93,7 @@ class _CharacterSheetGrantsResolver {
 		return {
 			classes: this._classes,
 			abilityIncreases: this._abilityIncreases,
+			originToName: this._getOriginToName(),
 			proficiencies: this._proficiencies,
 			feats: this._feats,
 			optionalfeatures: this._optionalfeatures,
@@ -103,6 +107,21 @@ class _CharacterSheetGrantsResolver {
 	}
 
 	/* -------------------------------------------- */
+
+	_getOriginToName () {
+		const {background, species} = this._resolved;
+		const originToName = {
+			...this._classes.mergeMap(({origin, ent}) => ({[origin]: ent?.name})),
+			[ORIGIN__BACKGROUND]: background?.name,
+			[ORIGIN__SPECIES]: species?.name,
+		};
+		return {
+			...originToName,
+			...this._feats
+				.filter(({ent}) => ent)
+				.mergeMap(({key, ent, origin}) => ({[key]: originToName[origin] ? `${ent.name} (${originToName[origin]})` : ent.name})),
+		};
+	}
 
 	_getKeyBase ({origin, page, ent}) {
 		return `${origin}:${UrlUtil.URL_TO_HASH_BUILDER[page](ent)}`;
@@ -152,12 +171,18 @@ class _CharacterSheetGrantsResolver {
 
 	/* -------------------------------------------- */
 
+	_isExpertiseAvailable (skill) {
+		return Math.max(
+			PROF_LEVEL__NONE,
+			...this._proficiencies.filter(it => it.type === "skill" && it.value === skill).map(it => it.level),
+		) === PROF_LEVEL__PROFICIENT;
+	}
+
 	_getGroupValues ({type, group}) {
 		if (group === "anyProficientSkill") {
-			return this._proficiencies
-				.filter(it => it.type === "skill")
-				.map(it => it.value)
-				.unique();
+			return this.constructor._SKILLS
+				.filter(skill => this._isExpertiseAvailable(skill))
+				.sort(SortUtil.ascSortLower);
 		}
 
 		const isAny = group === "any";
@@ -256,6 +281,7 @@ class _CharacterSheetGrantsResolver {
 		}
 
 		const from = (choose.from || [])
+			.filter(it => type !== "expertise" || this._isExpertiseAvailable(it))
 			.flatMap(it => it === "other" ? this.constructor._LANGUAGES_ALL : it.startsWith("any") ? this._getGroupValues({type, group: it}) || [] : [it.toLowerCase()])
 			.unique();
 		this._addChoice({key, type, label, origin, count, from})
@@ -580,6 +606,8 @@ class _CharacterSheetGrantsResolver {
 
 		this._doApplyClass_features({ent: cls, featuresByLevel: cls.classFeatures, level, origin, keyBase});
 		if (subclass) this._doApplyClass_features({ent: subclass, featuresByLevel: subclass.subclassFeatures, level, origin, keyBase: keyBaseSubclass});
+
+		meta.namesConsumed = CharacterSheetClassResources.getConsumedNames([cls, ...this._fnGetSubclasses(cls) || []]);
 
 		this._doApplyProgressionFeats({progressions: cls.featProgression, origin, keyBase, level});
 		if (subclass) this._doApplyProgressionFeats({progressions: subclass.featProgression, origin, keyBase: keyBaseSubclass, level});

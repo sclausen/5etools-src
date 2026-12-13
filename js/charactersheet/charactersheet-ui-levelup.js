@@ -58,6 +58,7 @@ class _CharacterSheetLevelUpModal {
 
 		const {eleModalInner, doClose} = UiUtil.getShowModal({
 			title: `Level Up: Level ${this._comp.state.levels.length}`,
+			zIndex: VeCt.Z_INDEX_BENEATH_HOVER,
 			isUncappedHeight: true,
 			isHeight100: true,
 			isWidth100: true,
@@ -216,7 +217,7 @@ class _CharacterSheetLevelUpModal {
 
 		this._fieldModifiers.vee.toggle(!!modifiers.length);
 
-		const hash = JSON.stringify(modifiers.map(({id, entity: {target, note}}) => [id, target, note]));
+		const hash = JSON.stringify(modifiers.map(({id, entity: {target, note, source}}) => [id, target, note, source]));
 		if (this._hashModifiers === hash) return;
 		this._hashModifiers = hash;
 
@@ -228,7 +229,7 @@ class _CharacterSheetLevelUpModal {
 			.forEach(({id, entity}) => {
 				const name = CharacterSheetUtil.getTargetDisplay({target: entity.target, state, derived});
 				CharacterSheetUiUtil.getRow({
-					name: `${name.qq()} <span class="ve-muted">${entity.note.qq()}</span>`,
+					name: `${name.qq()} <span class="ve-muted">${CharacterSheetUtil.getModifierReason(entity).qq()}</span>`,
 					value: CharacterSheetUiUtil.getIptInt({
 						value: entity.value,
 						title: `${name} modifier`,
