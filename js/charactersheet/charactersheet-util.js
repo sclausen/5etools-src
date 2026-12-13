@@ -53,8 +53,14 @@ export class CharacterSheetUtil {
 	}
 
 	static isSpellAvailable ({entity, state}) {
-		return entity.sourceKey !== ORIGIN__CLASS || entity.classHash === state.levels[0]?.entity.ref?.hash;
+		return entity.sourceKey !== ORIGIN__CLASS || state.levels.some(it => it.entity.ref?.hash === entity.classHash);
 	}
+
+	static isClassOrigin (origin) { return origin === ORIGIN__CLASS || origin.startsWith(`${ORIGIN__CLASS}:`); }
+
+	static getSubclassUid (ent) { return `${ent.shortName}|${ent.source}`.toLowerCase(); }
+
+	static isAbilityScoreImprovement (feature) { return /^ability score improvement\b/i.test(feature.name || ""); }
 
 	static isOptionalfeatureOptions ({cls, options}) {
 		return !!cls.optionalfeatureProgression && !options.entries?.some(it => it?.className);

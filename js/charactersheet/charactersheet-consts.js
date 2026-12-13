@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export const MODIFIER_MODE__BONUS = "bonus";
 export const MODIFIER_MODE__SET = "set";
@@ -17,6 +17,7 @@ export const ORIGIN__CLASS = "class";
 export const ORIGIN__BACKGROUND = "background";
 export const ORIGIN__SPECIES = "species";
 export const ORIGIN_PREFIX__FEAT = "feat:";
+export const ORIGIN_PREFIX__SUBCLASS = "subclass:";
 
 export const SOURCE_KEY__CUSTOM = "custom";
 
@@ -29,6 +30,33 @@ export const RECHARGE__REST_SHORT = "restShort";
 export const RECHARGE__REST_LONG = "restLong";
 
 export const RECHARGES = [RECHARGE__REST_SHORT, RECHARGE__REST_LONG, RECHARGE__NONE];
+
+export const MAX_LEVEL = 20;
+export const MAX_ABILITY_SCORE = 20;
+export const MIN_MULTICLASS_SCORE = 13;
+
+export const MULTICLASS_SPELL_SLOTS = [
+	[2, 0, 0, 0, 0, 0, 0, 0, 0],
+	[3, 0, 0, 0, 0, 0, 0, 0, 0],
+	[4, 2, 0, 0, 0, 0, 0, 0, 0],
+	[4, 3, 0, 0, 0, 0, 0, 0, 0],
+	[4, 3, 2, 0, 0, 0, 0, 0, 0],
+	[4, 3, 3, 0, 0, 0, 0, 0, 0],
+	[4, 3, 3, 1, 0, 0, 0, 0, 0],
+	[4, 3, 3, 2, 0, 0, 0, 0, 0],
+	[4, 3, 3, 3, 1, 0, 0, 0, 0],
+	[4, 3, 3, 3, 2, 0, 0, 0, 0],
+	[4, 3, 3, 3, 2, 1, 0, 0, 0],
+	[4, 3, 3, 3, 2, 1, 0, 0, 0],
+	[4, 3, 3, 3, 2, 1, 1, 0, 0],
+	[4, 3, 3, 3, 2, 1, 1, 0, 0],
+	[4, 3, 3, 3, 2, 1, 1, 1, 0],
+	[4, 3, 3, 3, 2, 1, 1, 1, 0],
+	[4, 3, 3, 3, 2, 1, 1, 1, 1],
+	[4, 3, 3, 3, 3, 1, 1, 1, 1],
+	[4, 3, 3, 3, 3, 2, 1, 1, 1],
+	[4, 3, 3, 3, 3, 2, 2, 1, 1],
+];
 
 export const MAX_ATTUNED = 3;
 export const MAX_EXHAUSTION = 6;

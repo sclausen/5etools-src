@@ -1,10 +1,12 @@
 import {CharacterSheetBuilder} from "./charactersheet-builder.js";
 import {CharacterSheetCalculator} from "./charactersheet-calculator.js";
-import {DICE_MODE__DIGITAL, DICE_MODE__PHYSICAL, ORIGIN__BACKGROUND, ORIGIN__CLASS, ORIGIN__SPECIES, SOURCE_KEY__CUSTOM} from "./charactersheet-consts.js";
+import {DICE_MODE__DIGITAL, DICE_MODE__PHYSICAL, MAX_LEVEL, ORIGIN__BACKGROUND, ORIGIN__CLASS, ORIGIN__SPECIES, SOURCE_KEY__CUSTOM} from "./charactersheet-consts.js";
 import {CharacterSheetGrants} from "./charactersheet-grants.js";
 import {CharacterSheetPickers} from "./charactersheet-pickers.js";
+import {CharacterSheetPlay} from "./charactersheet-play.js";
 import {CharacterSheetUiAbilities} from "./charactersheet-ui-abilities.js";
 import {CharacterSheetUiHeader} from "./charactersheet-ui-header.js";
+import {CharacterSheetUiLevelUp} from "./charactersheet-ui-levelup.js";
 import {CharacterSheetUiRest} from "./charactersheet-ui-rest.js";
 import {CharacterSheetUiTabActions} from "./charactersheet-ui-tab-actions.js";
 import {CharacterSheetUiTabCharacter} from "./charactersheet-ui-tab-character.js";
@@ -47,6 +49,7 @@ export class CharacterSheetUi extends BaseComponent {
 		this._selCharacter = null;
 		this._btnEdit = null;
 		this._btnDiceMode = null;
+		this._btnLevelUp = null;
 		this._wrpMain = null;
 		this._eleAbilities = null;
 		this._wrpAbilitiesWide = null;
@@ -117,11 +120,14 @@ export class CharacterSheetUi extends BaseComponent {
 		const btnDelete = veT`<button class="ve-btn ve-btn-xs ve-btn-danger" title="Delete Character" aria-label="Delete Character"><span class="glyphicon glyphicon-trash"></span></button>`
 			.vee.onn("click", () => this._pDoDelete());
 
+		this._btnLevelUp = veT`<button class="ve-btn ve-btn-xs ve-btn-default ve-mr-2" title="Gain a Level">Level Up</button>`
+			.vee.onn("click", () => this._doShowModal(opts => CharacterSheetUiLevelUp.show(opts)));
+
 		const btnRestShort = veT`<button class="ve-btn ve-btn-xs ve-btn-default" title="Take a Short Rest">Short Rest</button>`
-			.vee.onn("click", () => this._doRest(opts => CharacterSheetUiRest.showShort(opts)));
+			.vee.onn("click", () => this._doShowModal(opts => CharacterSheetUiRest.showShort(opts)));
 
 		const btnRestLong = veT`<button class="ve-btn ve-btn-xs ve-btn-default" title="Take a Long Rest">Long Rest</button>`
-			.vee.onn("click", () => this._doRest(opts => CharacterSheetUiRest.showLong(opts)));
+			.vee.onn("click", () => this._doShowModal(opts => CharacterSheetUiRest.showLong(opts)));
 
 		this._btnDiceMode = veT`<button class="ve-btn ve-btn-xs ve-btn-default ve-mr-2"></button>`
 			.vee.onn("click", () => {
@@ -137,13 +143,14 @@ export class CharacterSheetUi extends BaseComponent {
 			${this._selCharacter}
 			${btnNew}
 			${this._btnEdit}
+			${this._btnLevelUp}
 			${this._wrpRests}
 			${this._btnDiceMode}
 			<div class="ve-flex-v-center ve-btn-group">${btnDuplicate}${btnExport}${btnImport}${btnDelete}</div>
 		</div>`;
 	}
 
-	_doRest (fnShow) {
+	_doShowModal (fnShow) {
 		if (this._ctx) fnShow({ui: this});
 	}
 
@@ -204,6 +211,10 @@ export class CharacterSheetUi extends BaseComponent {
 		this._elesRequireActive.forEach(ele => ele.vee.toggle(!!metas.length));
 		this._btnEdit.vee.toggleClass("ve-active", this._isBuilderActive);
 		this._wrpRests.vee.toggle(!!metas.length && !this._isBuilderActive);
+		const cntLevels = this.comp?.state.levels.length || 0;
+		this._btnLevelUp
+			.vee.toggle(!!metas.length && !this._isBuilderActive)
+			.vee.prop("disabled", !cntLevels || cntLevels >= MAX_LEVEL);
 		this._doUpdateDiceMode();
 		this._wrpMain.vee.attr("data-roll-name-ancestor-roller", this.comp ? CharacterSheetUtil.getCharacterName(this.comp.state) : "");
 
@@ -329,7 +340,7 @@ export class CharacterSheetUi extends BaseComponent {
 		const {comp} = this;
 		if (!comp) return;
 
-		const ctx = await this._pGetCtx(comp);
+		const ctx = await this.pGetCtx(comp);
 		if (token !== this._updateToken) return;
 
 		this._ctx = ctx;
@@ -338,7 +349,7 @@ export class CharacterSheetUi extends BaseComponent {
 		this._hooksUpdate.forEach(hook => hook(ctx));
 	}
 
-	async _pGetCtx (comp) {
+	async pGetCtx (comp) {
 		const state = MiscUtil.copyFast(comp.getSaveableState().state);
 
 		const resolved = await this._dataManager.pGetResolved(state);
@@ -347,6 +358,7 @@ export class CharacterSheetUi extends BaseComponent {
 			resolved,
 			fnGetFeat: uid => this._dataManager.getFeatByUid(uid),
 			fnGetToolNames: group => this._dataManager.getToolNames(group),
+			fnGetSubclasses: cls => this._dataManager.getSubclasses(cls),
 		});
 		const derived = CharacterSheetCalculator.getDerived({state, resolved, grants});
 
@@ -367,7 +379,7 @@ export class CharacterSheetUi extends BaseComponent {
 
 	_getSpellMetas ({state, resolved, grants, derived, spellsByUid}) {
 		const sourceKeyToName = {
-			[ORIGIN__CLASS]: resolved.cls?.name,
+			...grants.classes.mergeMap(({origin, originSubclass, ent, subclassName}) => ({[origin]: ent?.name, [originSubclass]: subclassName})),
 			[ORIGIN__SPECIES]: resolved.species?.name,
 			[ORIGIN__BACKGROUND]: resolved.background?.name,
 			[SOURCE_KEY__CUSTOM]: "Custom",
@@ -376,8 +388,10 @@ export class CharacterSheetUi extends BaseComponent {
 		};
 		const getSourceName = sourceKey => sourceKeyToName[sourceKey] || "Other";
 
+		const classHashToOrigin = grants.classes.mergeMap(({hash, origin}) => ({[hash]: origin}));
+
 		return [
-			...grants.spells.map(({uid, sourceKey, freeCasts}) => ({
+			...grants.spells.map(({uid, sourceKey, freeCasts, isPreparable = false}) => ({
 				id: null,
 				uid,
 				ref: this._dataManager.getRefByUid(UrlUtil.PG_SPELLS, uid),
@@ -385,20 +399,27 @@ export class CharacterSheetUi extends BaseComponent {
 				sourceKey,
 				sourceName: getSourceName(sourceKey),
 				isGranted: true,
-				isPrepared: true,
+				isPreparable,
+				isPrepared: !isPreparable || !!state.spellsPrepared[CharacterSheetPlay.getSpellKey({sourceKey, uid})],
 				freeCasts,
 			})),
-			...state.spells.filter(({entity}) => CharacterSheetUtil.isSpellAvailable({entity, state})).map(({id, entity: {ref, sourceKey, isPrepared}}) => ({
-				id,
-				uid: `${ref.name}|${ref.source}`.toLowerCase(),
-				ref,
-				ent: resolved.spells[id],
-				sourceKey,
-				sourceName: getSourceName(sourceKey),
-				isGranted: false,
-				isPrepared,
-				freeCasts: null,
-			})),
+			...state.spells
+				.filter(({entity}) => CharacterSheetUtil.isSpellAvailable({entity, state}))
+				.map(({id, entity: {ref, sourceKey: sourceKeyStored, classHash, isPrepared}}) => {
+					const sourceKey = sourceKeyStored === ORIGIN__CLASS ? classHashToOrigin[classHash] : sourceKeyStored;
+					return {
+						id,
+						uid: `${ref.name}|${ref.source}`.toLowerCase(),
+						ref,
+						ent: resolved.spells[id],
+						sourceKey,
+						sourceName: getSourceName(sourceKey),
+						isGranted: false,
+						isPreparable: false,
+						isPrepared,
+						freeCasts: null,
+					};
+				}),
 		];
 	}
 }

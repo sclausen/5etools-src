@@ -1,3 +1,4 @@
+import {CharacterSheetLevels} from "./charactersheet-levels.js";
 import {CharacterSheetUtil} from "./charactersheet-util.js";
 import {SITE_STYLE__CLASSIC, SITE_STYLE__ONE} from "../consts.js";
 import {UtilsEntityBackground} from "../utils/utils-entity-background.js";
@@ -26,8 +27,11 @@ export class CharacterSheetDataManager {
 		"focusSpellcastingHoly": it => it.scfType === "holy",
 	};
 
+	static _getClassUid ({name, source}) { return `${name}|${source}`.toLowerCase(); }
+
 	constructor () {
 		this._classes = [];
+		this._classUidToSubclasses = {};
 		this._backgrounds = [];
 		this._species = [];
 		this._feats = [];
@@ -39,6 +43,7 @@ export class CharacterSheetDataManager {
 	}
 
 	getClasses () { return this._classes; }
+	getSubclasses (cls) { return this._classUidToSubclasses[this.constructor._getClassUid(cls)] || []; }
 	getBackgrounds () { return this._backgrounds; }
 	getSpecies () { return this._species; }
 	getFeats () { return this._feats; }
@@ -62,8 +67,9 @@ export class CharacterSheetDataManager {
 	/* -------------------------------------------- */
 
 	async pInit () {
-		const [classes, backgrounds, species, feats, items] = await Promise.all([
+		const [classes, subclasses, backgrounds, species, feats, items] = await Promise.all([
 			this._pLoadAll({page: "class", prop: "class"}),
+			this._pLoadAll({page: "subclass", prop: "subclass"}),
 			this._pLoadAll({page: UrlUtil.PG_BACKGROUNDS, prop: "background"}),
 			this._pLoadAll({page: UrlUtil.PG_RACES, prop: "race"}),
 			this._pLoadAll({page: UrlUtil.PG_FEATS, prop: "feat"}),
@@ -71,6 +77,10 @@ export class CharacterSheetDataManager {
 		]);
 
 		this._classes = classes.filter(it => it.edition !== SITE_STYLE__CLASSIC);
+		subclasses.forEach(ent => {
+			const uid = this.constructor._getClassUid({name: ent.className, source: ent.classSource});
+			(this._classUidToSubclasses[uid] ||= []).push(ent);
+		});
 		this._backgrounds = MiscUtil.copyFast(backgrounds);
 		this._backgrounds.forEach(ent => UtilsEntityBackground.mutMigrateForVersion(ent, {styleHint: SITE_STYLE__ONE}));
 		this._species = MiscUtil.copyFast(species);
@@ -155,8 +165,10 @@ export class CharacterSheetDataManager {
 		const pGetCollection = async prop => (await state[prop].pMap(async ({id, entity}) => ({[id]: await this.pGetByRef(entity.ref)})))
 			.mergeMap(it => it);
 
-		const [cls, background, species, feats, optionalfeatures, items, spells] = await Promise.all([
-			this.pGetByRef(state.levels[0]?.entity.ref),
+		const classMetas = CharacterSheetLevels.getClassMetas(state);
+
+		const [entsClass, background, species, feats, optionalfeatures, items, spells] = await Promise.all([
+			Promise.all(classMetas.map(({ref}) => this.pGetByRef(ref))),
 			this.pGetByRef(state.refBackground),
 			this.pGetByRef(state.refSpecies),
 			pGetCollection("feats"),
@@ -165,6 +177,8 @@ export class CharacterSheetDataManager {
 			pGetCollection("spells"),
 		]);
 
-		return {cls, background, species, feats, optionalfeatures, items, spells};
+		const classes = classMetas.mergeMap(({hash}, ix) => ({[hash]: entsClass[ix]}));
+
+		return {cls: entsClass[0] ?? null, classes, background, species, feats, optionalfeatures, items, spells};
 	}
 }

@@ -2,14 +2,16 @@ import {
 	AC_FORMULA__STANDARD,
 	AC_FORMULAS,
 	MAX_ATTUNED,
+	MAX_LEVEL,
 	MODIFIER_MODE__BONUS,
 	MODIFIER_MODE__SET,
+	MULTICLASS_SPELL_SLOTS,
 	ORIGIN__BACKGROUND,
-	ORIGIN__CLASS,
 	ORIGIN__SPECIES,
 	PROF_LEVEL__NONE,
 	PROF_LEVEL__PROFICIENT,
 } from "./charactersheet-consts.js";
+import {CharacterSheetLevels} from "./charactersheet-levels.js";
 import {CharacterSheetUtil} from "./charactersheet-util.js";
 
 class _CharacterSheetCalculatorRun {
@@ -44,6 +46,8 @@ class _CharacterSheetCalculatorRun {
 		this._level = state.levels.length;
 		this._proficiencyBonus = CharacterSheetUtil.getProficiencyBonus(this._level);
 
+		this._casters = this._getCasters();
+
 		this._modifiers = state.modifiers
 			.map(it => it.entity)
 			.filter(it => it.isActive);
@@ -55,13 +59,25 @@ class _CharacterSheetCalculatorRun {
 
 		this._abilities = Parser.ABIL_ABVS
 			.mergeMap(ab => {
-				const score = this._getValue({
-					parts: [{label: "Score", value: Number(state.abilityScores[ab]) || 0}],
-					group: "ability",
-					key: ab,
-				});
+				const score = this._getValue({parts: this._getPartsAbilityScore(ab), group: "ability", key: ab});
 				return {[ab]: {score, mod: Parser.getAbilityModNumber(score.total)}};
 			});
+	}
+
+	_getPartsAbilityScore (ab) {
+		let total = Number(this._state.abilityScores[ab]) || 0;
+		return [
+			{label: "Score", value: total},
+			...this._grants.abilityIncreases
+				.filter(it => it.ability === ab)
+				.sort((a, b) => SortUtil.ascSort(a.max, b.max))
+				.map(({amount, max, label}) => {
+					const value = Math.min(amount, Math.max(0, max - total));
+					total += value;
+					return {label, value};
+				})
+				.filter(it => it.value),
+		];
 	}
 
 	/* -------------------------------------------- */
@@ -140,7 +156,7 @@ class _CharacterSheetCalculatorRun {
 			...this._getSpeedMeta(),
 			hpMax,
 			hpCurrent: CharacterSheetUtil.getHpCurrent({state: this._state, hpMax: hpMax.total}),
-			hitDiceFaces: this._resolved.cls?.hd?.faces ?? null,
+			hitDice: this._getHitDice(),
 			ac: this._getAc(),
 			defenses: this._getDefenses(),
 			senses: this._getSenses(),
@@ -201,15 +217,26 @@ class _CharacterSheetCalculatorRun {
 	}
 
 	_getHpMax () {
-		const faces = this._resolved.cls?.hd?.faces;
 		const modCon = this._abilities.con.mod;
-		const parts = faces
-			? this._state.levels.map((_, ix) => ({
-				label: `Level ${ix + 1}`,
-				value: Math.max(1, (ix ? (faces / 2) + 1 : faces) + modCon),
-			}))
-			: [];
+		const parts = CharacterSheetLevels.getLevelMetas(this._state)
+			.map(({hash, hp, characterLevel}) => {
+				const cls = this._resolved.classes[hash];
+				const faces = cls?.hd?.faces;
+				if (!faces) return null;
+
+				const value = characterLevel === 1 ? faces : Math.min(hp ?? CharacterSheetLevels.getHpAverage(faces), faces);
+				return {label: `Level ${characterLevel}${this._grants.classes.length > 1 ? ` (${cls.name})` : ""}`, value: Math.max(1, value + modCon)};
+			});
 		return this._getValue({parts, group: "hpMax"});
+	}
+
+	_getHitDice () {
+		return this._grants.classes
+			.filter(({ent}) => ent?.hd?.faces)
+			.map(({hash, level, ent}) => {
+				const spent = Math.min(level, this._state.hitDiceSpent[hash] || 0);
+				return {classHash: hash, name: ent.name, faces: ent.hd.faces, total: level, spent, remaining: level - spent};
+			});
 	}
 
 	_getDefenses () {
@@ -359,9 +386,6 @@ class _CharacterSheetCalculatorRun {
 	/* -------------------------------------------- */
 
 	_getSpellcastingMeta () {
-		const {cls} = this._resolved;
-		const isClassActive = !!cls && !!this._level;
-
 		return {
 			spellcasting: this._getSpellSources()
 				.map(({sourceKey, name, ability}) => {
@@ -380,21 +404,57 @@ class _CharacterSheetCalculatorRun {
 				}),
 			slots: this._getSlots(),
 			pactSlots: this._getPactSlots(),
-			cntCantrips: isClassActive ? cls.cantripProgression?.[this._level - 1] ?? null : null,
-			cntPrepared: isClassActive ? (cls.preparedSpellsProgression || cls.spellsKnownProgression)?.[this._level - 1] ?? null : null,
+			casters: this._casters.map(({slots, pactSlots, progression, level, ...rest}) => rest),
 		};
 	}
 
-	_getSpellSources () {
-		const {cls, background, species} = this._resolved;
+	_getCasters () {
+		return this._grants.classes
+			.map(({ent: cls, subclass, hash, origin, level}) => {
+				const ent = [cls, subclass].find(it => it?.spellcastingAbility);
+				if (!ent) return null;
 
-		const out = [];
-		if (cls?.spellcastingAbility && this._level) out.push({sourceKey: ORIGIN__CLASS, name: cls.name, ability: cls.spellcastingAbility});
+				const isSubclass = ent === subclass;
+				const slots = this._getSlotsOwn({groups: isSubclass ? ent.subclassTableGroups : ent.classTableGroups, level});
+				const pactSlots = this._getPactSlotsOwn({groups: ent.classTableGroups, level});
+				if (!ent.casterProgression && !pactSlots && !slots.some(Boolean)) return null;
+
+				return {
+					origin,
+					classHash: hash,
+					name: cls.name,
+					ability: ent.spellcastingAbility,
+					cantrips: ent.cantripProgression?.[level - 1] ?? null,
+					prepared: (ent.preparedSpellsProgression || ent.spellsKnownProgression)?.[level - 1] ?? null,
+					maxSpellLevel: pactSlots?.level ?? slots.findLastIndex(Boolean) + 1,
+					spellListName: isSubclass ? this._getSpellListName(ent) ?? cls.name : cls.name,
+					pactSlots,
+					slots,
+					progression: ent.casterProgression,
+					level,
+				};
+			})
+			.filter(Boolean);
+	}
+
+	_getSpellListName (subclass) {
+		for (const set of subclass.additionalSpells || []) {
+			for (const {all} of Object.values(set.expanded || {}).flat()) {
+				const [, name] = /(?:^|\|)class=([^|;]+)/.exec(all || "") || [];
+				if (name) return name;
+			}
+		}
+		return null;
+	}
+
+	_getSpellSources () {
+		const {background, species} = this._resolved;
+
+		const out = this._casters.map(({origin, name, ability}) => ({sourceKey: origin, name, ability}));
 
 		this._grants.spells
-			.filter(({sourceKey, ability}) => ability && !out.some(it => it.sourceKey === sourceKey))
 			.forEach(({sourceKey, ability}) => {
-				if (out.some(it => it.sourceKey === sourceKey)) return;
+				if (!ability || out.some(it => it.sourceKey === sourceKey)) return;
 				out.push({sourceKey, name: this._getSpellSourceName({sourceKey, background, species}), ability});
 			});
 
@@ -404,22 +464,47 @@ class _CharacterSheetCalculatorRun {
 	_getSpellSourceName ({sourceKey, background, species}) {
 		if (sourceKey === ORIGIN__BACKGROUND) return background.name;
 		if (sourceKey === ORIGIN__SPECIES) return species.name;
+
+		const cls = this._grants.classes.find(it => [it.origin, it.originSubclass].includes(sourceKey));
+		if (cls) return cls.originSubclass === sourceKey ? cls.subclassName : cls.ent.name;
+
 		return this._grants.feats.find(it => it.key === sourceKey)?.ent?.name ?? "Other";
 	}
 
-	_getSlots () {
+	/* -------------------------------------------- */
+
+	static _CASTER_PROGRESSION_TO_FN_LEVEL = {
+		"full": level => level,
+		"artificer": level => Math.ceil(level / 2),
+		"1/2": level => Math.floor(level / 2),
+		"1/3": level => Math.floor(level / 3),
+	};
+
+	_getSlotsOwn ({groups, level}) {
 		const out = [...new Array(9)].map(() => 0);
-		(this._resolved.cls?.classTableGroups || [])
-			.forEach(group => (group.rowsSpellProgression?.[this._level - 1] || [])
+		(groups || [])
+			.forEach(group => (group.rowsSpellProgression?.[level - 1] || [])
 				.forEach((cnt, ix) => out[ix] = cnt));
 		return out;
 	}
 
-	_getPactSlots () {
-		for (const group of this._resolved.cls?.classTableGroups || []) {
+	_getSlots () {
+		const casters = this._casters.filter(it => it.slots.some(Boolean));
+		if (casters.length <= 1) return casters[0]?.slots ?? this._getSlotsOwn({groups: null, level: 0});
+
+		const level = casters
+			.map(it => this.constructor._CASTER_PROGRESSION_TO_FN_LEVEL[it.progression]?.(it.level) ?? 0)
+			.sum();
+		return [...MULTICLASS_SPELL_SLOTS[Math.min(MAX_LEVEL, level) - 1] || casters[0].slots];
+	}
+
+	_getPactSlots () { return this._casters.find(it => it.pactSlots)?.pactSlots ?? null; }
+
+	_getPactSlotsOwn ({groups, level}) {
+		for (const group of groups || []) {
 			const ixCount = (group.colLabels || []).indexOf("Spell Slots");
 			const ixLevel = (group.colLabels || []).indexOf("Slot Level");
-			const row = group.rows?.[this._level - 1];
+			const row = group.rows?.[level - 1];
 			if (!~ixCount || !~ixLevel || !row) continue;
 			return {count: Number(row[ixCount]), level: parseInt(`${row[ixLevel]}`.replace(/^{@filter /, ""))};
 		}

@@ -73,7 +73,8 @@ export class CharacterSheetUiUtil {
 		return wrp;
 	}
 
-	static getIptInt ({value, min = null, max = null, title, clazz = "", fnSet}) {
+	static getIptInt ({value: valueInitial, min = null, max = null, title, clazz = "", fnSet}) {
+		let value = valueInitial;
 		const ipt = veT`<input class="ve-form-control ve-input-xs form-control--minimal ve-text-center ${clazz}" inputmode="numeric" title="${title.qq()}" aria-label="${title.qq()}">`
 			.vee.val(value)
 			.vee.onn("keydown", evt => {
@@ -85,7 +86,9 @@ export class CharacterSheetUiUtil {
 				const num = UiUtil.strToInt(raw, 0, {fallbackOnNaN: isRelative ? 0 : value});
 				const nxt = Math.min(max ?? Infinity, Math.max(min ?? -Infinity, isRelative ? value + num : num));
 				ipt.vee.val(nxt);
-				if (nxt !== value) fnSet(nxt);
+				if (nxt === value) return;
+				value = nxt;
+				fnSet(nxt);
 			});
 		return ipt;
 	}

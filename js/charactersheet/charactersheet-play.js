@@ -55,30 +55,33 @@ export class CharacterSheetPlay {
 
 	/* -------------------------------------------- */
 
-	static getHitDiceRemaining ({state, derived}) {
-		return Math.max(0, derived.level - state.hitDiceSpent);
+	static _getHitDie ({derived, classHash}) { return derived.hitDice.find(it => it.classHash === classHash) || null; }
+
+	static getHitDiceRemaining ({state, derived, classHash}) {
+		const hitDie = this._getHitDie({derived, classHash});
+		return hitDie ? Math.max(0, hitDie.total - (state.hitDiceSpent[classHash] || 0)) : 0;
 	}
 
-	static getHitDieFormula ({derived}) {
-		if (!derived.hitDiceFaces) return null;
+	static getHitDieFormula ({derived, classHash}) {
+		const hitDie = this._getHitDie({derived, classHash});
+		if (!hitDie) return null;
 		const {mod} = derived.abilities.con;
-		return `1d${derived.hitDiceFaces}${mod ? ` ${mod < 0 ? "-" : "+"} ${Math.abs(mod)}` : ""}`;
+		return `1d${hitDie.faces}${mod ? ` ${mod < 0 ? "-" : "+"} ${Math.abs(mod)}` : ""}`;
 	}
 
-	static isCanSpendHitDie ({state, derived}) {
-		return !!derived.hitDiceFaces
-			&& this._getHpCurrent({state, derived}) < derived.hpMax.total
-			&& this.getHitDiceRemaining({state, derived}) > 0;
+	static isCanSpendHitDie ({state, derived, classHash}) {
+		return this._getHpCurrent({state, derived}) < derived.hpMax.total
+			&& this.getHitDiceRemaining({state, derived, classHash}) > 0;
 	}
 
 	static isValidHitDieTotal ({derived, total}) {
 		return total >= 1 + derived.abilities.con.mod;
 	}
 
-	static getHitDieSpent ({state, derived, total}) {
+	static getHitDieSpent ({state, derived, total, classHash}) {
 		return {
 			...this.getHealed({state, derived, amount: Math.max(1, Math.floor(total))}),
-			hitDiceSpent: state.hitDiceSpent + 1,
+			hitDiceSpent: {...state.hitDiceSpent, [classHash]: (state.hitDiceSpent[classHash] || 0) + 1},
 		};
 	}
 
@@ -94,7 +97,7 @@ export class CharacterSheetPlay {
 	static getShortRest ({state, grants}) {
 		const keysRecharged = grants.spells
 			.filter(({freeCasts}) => freeCasts?.recharge === RECHARGE__REST_SHORT)
-			.map(it => this.getFreeCastsKey(it));
+			.map(it => this.getSpellKey(it));
 
 		return {
 			resources: this._getResourcesRecharged({state, recharges: [RECHARGE__REST_SHORT]}),
@@ -110,7 +113,7 @@ export class CharacterSheetPlay {
 		return {
 			hpCurrent: null,
 			hpTemp: 0,
-			hitDiceSpent: 0,
+			hitDiceSpent: {},
 			slotsSpent: {},
 			pactSlotsSpent: 0,
 			freeCastsSpent: {},
@@ -120,5 +123,5 @@ export class CharacterSheetPlay {
 		};
 	}
 
-	static getFreeCastsKey ({sourceKey, uid}) { return `${sourceKey}:${uid}`; }
+	static getSpellKey ({sourceKey, uid}) { return `${sourceKey}:${uid}`; }
 }

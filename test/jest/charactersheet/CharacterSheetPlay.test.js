@@ -10,7 +10,7 @@ const getDerived = ({hpMax = 9, level = 1, hitDiceFaces = 8, con = 0} = {}) => (
 	hpMax: {total: hpMax},
 	hpCurrent: -999,
 	level,
-	hitDiceFaces,
+	hitDice: hitDiceFaces ? [{classHash: "cleric_xphb", name: "Cleric", faces: hitDiceFaces, total: level}] : [],
 	abilities: {con: {mod: con}},
 });
 
@@ -123,25 +123,27 @@ describe("CharacterSheetPlay damage notes", () => {
 });
 
 describe("CharacterSheetPlay hit dice", () => {
+	const classHash = "cleric_xphb";
+
 	it.each([
 		[2, "1d8 + 2"],
 		[0, "1d8"],
 		[-1, "1d8 - 1"],
 	])("Builds the formula for a modifier of %i", (con, expected) => {
-		expect(CharacterSheetPlay.getHitDieFormula({derived: getDerived({con})})).toBe(expected);
+		expect(CharacterSheetPlay.getHitDieFormula({derived: getDerived({con}), classHash})).toBe(expected);
 	});
 
 	it("Has no formula without a class", () => {
-		expect(CharacterSheetPlay.getHitDieFormula({derived: getDerived({hitDiceFaces: null})})).toBe(null);
+		expect(CharacterSheetPlay.getHitDieFormula({derived: getDerived({hitDiceFaces: null}), classHash})).toBe(null);
 	});
 
 	it.each([
 		["a wounded character", {hpCurrent: 3}, {}, true],
 		["a character at full hit points", {}, {}, false],
-		["no remaining hit dice", {hpCurrent: 3, hitDiceSpent: 1}, {}, false],
+		["no remaining hit dice", {hpCurrent: 3, hitDiceSpent: {cleric_xphb: 1}}, {}, false],
 		["no class", {hpCurrent: 3}, {hitDiceFaces: null}, false],
 	])("Checks if %s can spend a hit die", (_, state, derived, expected) => {
-		expect(CharacterSheetPlay.isCanSpendHitDie({state: getState(state), derived: getDerived(derived)})).toBe(expected);
+		expect(CharacterSheetPlay.isCanSpendHitDie({state: getState(state), derived: getDerived(derived), classHash})).toBe(expected);
 	});
 
 	it.each([
@@ -154,11 +156,19 @@ describe("CharacterSheetPlay hit dice", () => {
 		expect(CharacterSheetPlay.isValidHitDieTotal({derived: getDerived({con}), total})).toBe(expected);
 	});
 
+	it("Counts the dice of each class separately", () => {
+		const state = getState({hpCurrent: 3, hitDiceSpent: {wizard_xphb: 1}});
+		const derived = getDerived();
+		expect(CharacterSheetPlay.getHitDieSpent({state, derived, total: 4, classHash}).hitDiceSpent).toEqual({wizard_xphb: 1, cleric_xphb: 1});
+		expect(CharacterSheetPlay.isCanSpendHitDie({state, derived, classHash})).toBe(true);
+		expect(CharacterSheetPlay.isCanSpendHitDie({state, derived, classHash: "wizard_xphb"})).toBe(false);
+	});
+
 	it("Heals at least one hit point", () => {
 		const state = getState({hpCurrent: 3});
 		const derived = getDerived();
-		expect(CharacterSheetPlay.getHitDieSpent({state, derived, total: -1})).toEqual({hpCurrent: 4, hitDiceSpent: 1});
-		expect(CharacterSheetPlay.getHitDieSpent({state, derived, total: 4})).toEqual({hpCurrent: 7, hitDiceSpent: 1});
+		expect(CharacterSheetPlay.getHitDieSpent({state, derived, total: -1, classHash})).toEqual({hpCurrent: 4, hitDiceSpent: {cleric_xphb: 1}});
+		expect(CharacterSheetPlay.getHitDieSpent({state, derived, total: 4, classHash})).toEqual({hpCurrent: 7, hitDiceSpent: {cleric_xphb: 1}});
 	});
 });
 
@@ -195,7 +205,7 @@ describe("CharacterSheetPlay rests", () => {
 			resources,
 			hpCurrent: 1,
 			hpTemp: 4,
-			hitDiceSpent: 1,
+			hitDiceSpent: {cleric_xphb: 1},
 			pactSlotsSpent: 1,
 			slotsSpent: {1: 2},
 			freeCastsSpent: {"species:b|xphb": 1},
@@ -206,7 +216,7 @@ describe("CharacterSheetPlay rests", () => {
 		expect(CharacterSheetPlay.getLongRest({state})).toEqual({
 			hpCurrent: null,
 			hpTemp: 0,
-			hitDiceSpent: 0,
+			hitDiceSpent: {},
 			pactSlotsSpent: 0,
 			slotsSpent: {},
 			freeCastsSpent: {},

@@ -2,6 +2,7 @@ import {
 	AC_FORMULAS,
 	DICE_MODES,
 	MAX_EXHAUSTION,
+	MAX_LEVEL,
 	MODIFIER_MODE__BONUS,
 	MODIFIER_MODE__SET,
 	PROF_LEVEL__EXPERTISE,
@@ -15,6 +16,7 @@ export class CharacterSheetImportValidator {
 	static _isBoolean = val => typeof val === "boolean";
 	static _isNumber = val => Number.isFinite(val);
 	static _isCount = val => Number.isFinite(val) && val >= 0;
+	static _isPositiveInteger = val => Number.isInteger(val) && val > 0;
 	static _isObject = val => val != null && typeof val === "object" && !(val instanceof Array);
 
 	static _getOptional (fn) { return val => val == null || fn(val); }
@@ -37,7 +39,7 @@ export class CharacterSheetImportValidator {
 		name: this._isString,
 		xp: this._getOptional(this._isCount),
 
-		levels: this._getCollection({ref: this._getRef(UrlUtil.PG_CLASSES)}),
+		levels: val => val?.length <= MAX_LEVEL && this._getCollection({ref: this._getRef(UrlUtil.PG_CLASSES), hp: this._getOptional(this._isPositiveInteger)})(val),
 		refBackground: this._getOptional(this._getRef(UrlUtil.PG_BACKGROUNDS)),
 		refSpecies: this._getOptional(this._getRef(UrlUtil.PG_RACES)),
 
@@ -80,10 +82,11 @@ export class CharacterSheetImportValidator {
 
 		hpCurrent: this._getOptional(this._isCount),
 		hpTemp: this._getOptional(this._isCount),
-		hitDiceSpent: this._getOptional(this._isCount),
+		hitDiceSpent: this._getOptional(val => this._isCount(val) || this._getDict(this._isCount)(val)),
 		slotsSpent: this._getOptional(this._getDict(this._isCount)),
 		pactSlotsSpent: this._getOptional(this._isCount),
 		freeCastsSpent: this._getOptional(this._getDict(this._isCount)),
+		spellsPrepared: this._getOptional(this._getDict(this._isBoolean)),
 		deathSavesSuccess: this._getOptional(this._isCount),
 		deathSavesFailure: this._getOptional(this._isCount),
 		hasInspiration: this._getOptional(this._isBoolean),

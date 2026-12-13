@@ -75,9 +75,17 @@ class _CharacterSheetUiShortRestModal extends _CharacterSheetUiRestModal {
 		const {state, grants, derived} = this._ui.ctx;
 
 		this._dispHp = veT`<span></span>`;
-		this._dispHitDice = veT`<span></span>`;
-		this._btnSpend = veT`<button class="ve-btn ve-btn-xs ve-btn-default">Spend Hit Die</button>`
-			.vee.onn("click", () => this._pHandleClick_spend());
+		this._hitDice = derived.hitDice
+			.map(({classHash, name}) => {
+				const btn = veT`<button class="ve-btn ve-btn-xs ve-btn-default ve-ml-2">Spend Hit Die</button>`
+					.vee.onn("click", () => this._pHandleClick_spend({classHash}));
+				const disp = veT`<span></span>`;
+				const row = CharacterSheetUiUtil.getRow({
+					name: `${derived.hitDice.length > 1 ? `${name.qq()} ` : ""}Hit Dice`,
+					value: veT`<div class="ve-flex-v-center">${disp}${btn}</div>`,
+				});
+				return {classHash, btn, disp, row};
+			});
 
 		const items = [
 			derived.pactSlots ? "Pact Magic slots" : null,
@@ -90,26 +98,25 @@ class _CharacterSheetUiShortRestModal extends _CharacterSheetUiRestModal {
 
 		return [
 			CharacterSheetUiUtil.getRow({name: "Hit Points", value: this._dispHp}),
-			CharacterSheetUiUtil.getRow({name: "Hit Dice", value: this._dispHitDice}),
-			veT`<div class="ve-flex-h-right ve-my-2">${this._btnSpend}</div>`,
+			...this._hitDice.map(it => it.row),
 			items.length ? this.constructor._getStgList({title: "Regained When Finished", items}) : null,
 		]
 			.filter(Boolean);
 	}
 
-	async _pHandleClick_spend () {
-		if (this._isRolling || !CharacterSheetPlay.isCanSpendHitDie(this._getCtxLive())) return;
+	async _pHandleClick_spend ({classHash}) {
+		if (this._isRolling || !CharacterSheetPlay.isCanSpendHitDie({...this._getCtxLive(), classHash})) return;
 		this._isRolling = true;
 
 		try {
 			const total = await Renderer.dice.pRoll2(
-				CharacterSheetPlay.getHitDieFormula(this._ui.ctx),
+				CharacterSheetPlay.getHitDieFormula({...this._ui.ctx, classHash}),
 				{name: CharacterSheetUtil.getCharacterName(this._comp.state), label: "Hit Die"},
 				{isResultUsed: true},
 			);
 			if (total == null) return;
 			if (!CharacterSheetPlay.isValidHitDieTotal({...this._ui.ctx, total})) return JqueryUtil.doToast({type: "danger", content: "This is less than the lowest possible roll!"});
-			this._comp.assign(CharacterSheetPlay.getHitDieSpent({...this._getCtxLive(), total}));
+			this._comp.assign(CharacterSheetPlay.getHitDieSpent({...this._getCtxLive(), total, classHash}));
 		} finally {
 			this._isRolling = false;
 		}
@@ -119,10 +126,12 @@ class _CharacterSheetUiShortRestModal extends _CharacterSheetUiRestModal {
 
 	_update (ctx) {
 		const {derived} = ctx;
-		const formula = CharacterSheetPlay.getHitDieFormula(ctx);
 		this._dispHp.vee.txt(`${derived.hpCurrent} / ${derived.hpMax.total}`);
-		this._dispHitDice.vee.txt(`${CharacterSheetPlay.getHitDiceRemaining(ctx)} / ${derived.level}${formula ? ` (${formula})` : ""}`);
-		this._btnSpend.vee.prop("disabled", !CharacterSheetPlay.isCanSpendHitDie(ctx));
+		this._hitDice.forEach(({classHash, btn, disp}) => {
+			const {remaining, total} = derived.hitDice.find(it => it.classHash === classHash);
+			disp.vee.txt(`${remaining} / ${total} (${CharacterSheetPlay.getHitDieFormula({...ctx, classHash})})`);
+			btn.vee.prop("disabled", !CharacterSheetPlay.isCanSpendHitDie({...ctx, classHash}));
+		});
 	}
 }
 

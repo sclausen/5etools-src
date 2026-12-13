@@ -1,4 +1,4 @@
-import {getAllEntities, getBackground, getCharacter, getClass, pLoadTestData} from "./charactersheet-test-util.js";
+import {getAllEntities, getBackground, getCharacter, getClass, getSubclasses, pLoadTestData} from "./charactersheet-test-util.js";
 
 beforeAll(async () => pLoadTestData());
 
@@ -56,10 +56,10 @@ describe("Choices", () => {
 		const char = getReference();
 		char.doChoose(it => it.origin === "class" && it.type === "skill", ["history", "medicine"]);
 
-		char.resolved.cls = getClass("Wizard");
+		char.setClass(getClass("Wizard"));
 		expect(char.getGrants().choices.find(it => it.origin === "class" && it.type === "skill").selected).toEqual([]);
 
-		char.resolved.cls = getClass("Cleric");
+		char.setClass(getClass("Cleric"));
 		expect(char.getGrants().choices.find(it => it.origin === "class" && it.type === "skill").selected).toEqual(["history", "medicine"]);
 	});
 
@@ -174,12 +174,167 @@ describe("Coverage", () => {
 				if (prop === "feats") {
 					char.comp.addCollectionItem("feats", {ref: {name: ent.name, source: ent.source}});
 					char.resolved.feats[char.comp.state.feats[0].id] = ent;
-				} else char.resolved[{classes: "cls", backgrounds: "background", species: "species"}[prop]] = ent;
+				} else if (prop === "classes") char.setClass(ent);
+				else char.resolved[{backgrounds: "background", species: "species"}[prop]] = ent;
 
 				const {choices} = char.getGrants();
 				const label = `${ent.name}|${ent.source}`;
 				expect([label, choices.filter(it => it.isFreeText)]).toEqual([label, []]);
 				expect([label, choices.map(it => it.key).unique().length]).toEqual([label, choices.length]);
+			});
+	});
+});
+
+describe("Levels", () => {
+	const getChoices = (char, type) => char.getGrants().choices.filter(it => it.type === type);
+
+	it("Offers a subclass from the level at which the class gains it", () => {
+		expect(getChoices(getCharacter({cls: "Fighter", level: 2}), "subclass")).toEqual([]);
+		const [choice] = getChoices(getCharacter({cls: "Fighter", level: 3}), "subclass");
+		expect(choice).toMatchObject({count: 1, owner: "class"});
+		expect(choice.from).toEqual(expect.arrayContaining(["eldritch knight|xphb", "banneret|frhof"]));
+		expect(choice.from).not.toContain("eldritch knight|phb");
+	});
+
+	it("Retains a subclass which is no longer available", () => {
+		const char = getCharacter({cls: "Fighter", level: 3});
+		char.comp.setChoice(getChoices(char, "subclass")[0].key, ["odd knight|mybrew"]);
+		const [choice] = getChoices(char, "subclass");
+		expect(choice.selected).toEqual(["odd knight|mybrew"]);
+		expect(choice.displays["odd knight|mybrew"]).toBe("Odd Knight (not found)");
+		expect(char.getGrants().classes[0]).toMatchObject({subclass: null, subclassName: "Odd Knight (not found)"});
+	});
+
+	it("Grants subclass spells by class level", () => {
+		const char = getCharacter({cls: "Cleric", level: 5});
+		char.doChoose(it => it.type === "subclass", ["life|xphb"]);
+		const spells = char.getGrants().spells;
+		expect(spells.map(it => it.uid)).toEqual(expect.arrayContaining(["bless|xphb", "revivify|xphb"]));
+		expect(spells.map(it => it.uid)).not.toContain("death ward|xphb");
+		expect(spells.find(it => it.uid === "bless|xphb")).toMatchObject({sourceKey: "class", ability: "wis"});
+	});
+
+	it("Uses the class level, not the character level", () => {
+		const char = getCharacter({levels: ["Fighter", "Fighter", "Fighter", "Cleric", "Cleric", "Cleric"]});
+		char.doChoose(it => it.type === "subclass" && it.owner === "class:cleric_xphb", ["life|xphb"]);
+		const uids = char.getGrants().spells.map(it => it.uid);
+		expect(uids).toContain("bless|xphb");
+		expect(uids).not.toContain("revivify|xphb");
+	});
+
+	it("Offers subclass progressions", () => {
+		const char = getCharacter({cls: "Fighter", level: 7});
+		char.doChoose(it => it.type === "subclass", ["battle master|xphb"]);
+		expect(getChoices(char, "optionalfeature")).toEqual([expect.objectContaining({label: "Maneuvers", count: 5})]);
+		char.doChoose(it => it.type === "subclass", ["champion|xphb"]);
+		expect(getChoices(char, "optionalfeature")).toEqual([]);
+		expect(getChoices(char, "feat").filter(it => it.label === "Fighting Style").length).toBe(2);
+	});
+
+	it("Offers a feat for each ability score improvement, and keeps their choices apart", () => {
+		const char = getCharacter({cls: "Cleric", level: 8});
+		const asis = getChoices(char, "feat").filter(it => it.label.startsWith("Ability Score Improvement"));
+		expect(asis.map(it => it.label)).toEqual(["Ability Score Improvement (Level 4)", "Ability Score Improvement (Level 8)"]);
+		expect(asis[0]).toMatchObject({count: 1, categories: ["G"], suggestions: ["ability score improvement|xphb"]});
+		asis.forEach(({key}) => char.comp.setChoice(key, ["ability score improvement|xphb"]));
+
+		const sets = getChoices(char, "set").filter(it => it.ownerName === "Ability Score Improvement");
+		expect(sets.length).toBe(2);
+		expect(Object.values(sets[0].displays)).toEqual(["+2 to one ability", "+1 to two abilities"]);
+		char.comp.setChoice(sets[0].key, ["0"]);
+		char.comp.setChoice(sets[1].key, ["1"]);
+
+		const [first, second] = getChoices(char, "abilityScore");
+		expect([first.count, second.count]).toEqual([1, 2]);
+		char.comp.setChoice(first.key, ["wis"]);
+		char.comp.setChoice(second.key, ["wis", "con"]);
+		expect(char.getGrants().abilityIncreases.map(it => [it.ability, it.amount, it.max])).toEqual([["wis", 2, 20], ["wis", 1, 20], ["con", 1, 20]]);
+	});
+
+	it("Offers an epic boon at level 19", () => {
+		const char = getCharacter({cls: "Cleric", level: 19});
+		expect(getChoices(char, "feat").filter(it => it.categories?.includes("EB"))).toEqual([expect.objectContaining({label: "Epic Boon", count: 1})]);
+	});
+
+	it("Limits the proficiencies of further classes", () => {
+		const char = getCharacter({levels: ["Wizard", "Fighter"]});
+		const {proficiencies, choices} = char.getGrants();
+		const getValues = type => proficiencies.filter(it => it.type === type).map(it => it.value);
+		expect(getValues("save")).toEqual(["int", "wis"]);
+		expect(getValues("armor")).toEqual(["light", "medium", "shield"]);
+		expect(getValues("weapon")).toEqual(["simple", "martial"]);
+		expect(choices.filter(it => it.type === "skill").map(it => it.owner)).toEqual(["class"]);
+		expect(choices.find(it => it.type === "mastery")).toMatchObject({owner: "class:fighter_xphb", ownerName: "Fighter"});
+	});
+
+	it("Offers the skill of a further class", () => {
+		const char = getCharacter({levels: ["Wizard", "Bard"]});
+		expect(getChoices(char, "skill").find(it => it.owner === "class:bard_xphb")).toMatchObject({count: 1});
+	});
+
+	it("Lets chosen spellbook spells be prepared", () => {
+		const char = getCharacter({cls: "Wizard", level: 3});
+		char.doChoose(it => it.type === "subclass", ["evoker|xphb"]);
+		const choice = getChoices(char, "spell")[0];
+		char.comp.setChoice(choice.key, ["shatter|xphb"]);
+		expect(char.getGrants().spells.find(it => it.uid === "shatter|xphb")).toMatchObject({isPreparable: true, sourceKey: "class"});
+	});
+
+	it("Gives subclass spells with their own ability a separate source", () => {
+		const char = getCharacter({cls: "Monk", level: 3});
+		char.doChoose(it => it.type === "subclass", ["shadow|xphb"]);
+		expect(char.getGrants().spells.find(it => it.uid === "darkness|xphb")).toMatchObject({sourceKey: "subclass:monk_xphb", ability: "wis"});
+	});
+
+	it("Offers only options which have to be chosen", () => {
+		const char = getCharacter({cls: "Monk", level: 3});
+		char.doChoose(it => it.type === "subclass", ["kensei|xge"]);
+		expect(getChoices(char, "option")).toEqual([]);
+	});
+
+	it("Tells options of unnamed features apart", () => {
+		const char = getCharacter({cls: "Barbarian", level: 14});
+		char.doChoose(it => it.type === "subclass", ["storm herald|xge"]);
+		const choices = getChoices(char, "option");
+		expect(choices.map(it => it.label)).toEqual(["Path of the Storm Herald", "Path of the Storm Herald (Level 6)", "Path of the Storm Herald (Level 14)"]);
+		char.comp.setChoice(choices[1].key, ["Desert"]);
+		char.comp.setChoice(choices[2].key, ["Sea"]);
+		expect(char.getGrants().featureOptions.map(it => [it.level, it.name])).toEqual([[6, "Desert"], [14, "Sea"]]);
+	});
+
+	it("Keeps feat choices with their class when the first class changes", () => {
+		const char = getCharacter({levels: [...new Array(4)].map(() => "Fighter").concat([...new Array(4)].map(() => "Wizard"))});
+		const getAsis = () => getChoices(char, "feat").filter(it => it.label.startsWith("Ability Score Improvement"));
+		getAsis().forEach(({key}) => char.comp.setChoice(key, ["ability score improvement|xphb"]));
+		getChoices(char, "set").forEach(({key}) => char.comp.setChoice(key, ["0"]));
+		getChoices(char, "abilityScore").forEach(({key}, i) => char.comp.setChoice(key, [["str", "int"][i]]));
+		expect(char.getGrants().abilityIncreases.map(it => it.ability)).toEqual(["str", "int"]);
+
+		char.setClass(getClass("Wizard"));
+		expect(char.getGrants().abilityIncreases.map(it => it.ability)).toEqual(["int"]);
+	});
+
+	it("Resolves every class and subclass at every level", () => {
+		getAllEntities("classes")
+			.filter(ent => ent.edition !== "classic")
+			.forEach(ent => {
+				[null, ...getSubclasses(ent)].forEach(subclass => {
+					const char = getCharacter({cls: "Fighter", level: 20});
+					char.setClass(ent);
+					const levels = char.comp.state.levels;
+					[3, 7, 11, 20].forEach(level => {
+						char.comp.state.levels = levels.slice(0, level);
+						const choice = char.getGrants().choices.find(it => it.type === "subclass");
+						const uid = subclass ? `${subclass.shortName}|${subclass.source}`.toLowerCase() : null;
+						if (uid && choice.from.includes(uid)) char.comp.setChoice(choice.key, [uid]);
+
+						const label = `${ent.name}|${ent.source} ${uid} ${level}`;
+						const {choices} = char.getGrants();
+						expect([label, choices.filter(it => it.isFreeText)]).toEqual([label, []]);
+						expect([label, choices.map(it => it.key).unique().length]).toEqual([label, choices.length]);
+						expect([label, Number.isFinite(char.getDerived().hpMax.total)]).toEqual([label, true]);
+					});
+				});
 			});
 	});
 });

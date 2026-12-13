@@ -41,13 +41,13 @@ export class CharacterSheetUiTabFeatures extends CharacterSheetUiModuleBase {
 		this._doIfChanged({
 			ident: "features",
 			data: [
-				state.levels,
+				grants.classes.map(it => [it.hash, it.level, it.subclassName]),
 				state.refSpecies,
 				state.refBackground,
 				state.customFeatures,
 				grants.feats.map(it => [it.uid, it.origin, it.idManual]),
 				grants.optionalfeatures,
-				grants.featureOptions.map(it => [it.name, it.featureName]),
+				grants.featureOptions.map(it => [it.name, it.level]),
 			],
 			fn: () => this._update_features(ctx),
 		});
@@ -58,11 +58,20 @@ export class CharacterSheetUiTabFeatures extends CharacterSheetUiModuleBase {
 
 		const {state, resolved, grants} = ctx;
 
-		this._doAddGroup({
-			title: resolved.cls?.name,
-			eles: this.constructor.getClassFeatures({cls: resolved.cls, level: state.levels.length, featureOptions: grants.featureOptions})
-				.map(feature => CharacterSheetUiUtil.getDispRendered(feature)),
-		});
+		grants.classes
+			.forEach(meta => {
+				const {ent, subclassName, level} = meta;
+				this._doAddGroup({
+					title: `${ent?.name.qq()} ${level}`,
+					eles: this.constructor.getFeatures({meta: {...meta, subclass: null}, featureOptions: grants.featureOptions})
+						.map(feature => CharacterSheetUiUtil.getDispRendered(feature)),
+				});
+				this._doAddGroup({
+					title: subclassName?.qq(),
+					eles: this.constructor.getFeatures({meta: {...meta, ent: null}, featureOptions: grants.featureOptions})
+						.map(feature => CharacterSheetUiUtil.getDispRendered(feature)),
+				});
+			});
 
 		this._doAddGroup({
 			title: "Options",
@@ -126,22 +135,37 @@ export class CharacterSheetUiTabFeatures extends CharacterSheetUiModuleBase {
 
 	/* -------------------------------------------- */
 
-	static getClassFeatures ({cls, level, featureOptions = []}) {
-		if (!cls) return [];
+	static getDispExpertise (features) {
+		if (!/\bExpertise\b/.test(JSON.stringify(features))) return null;
+		return CharacterSheetUiUtil.getMuted("Set Expertise on the sheet by clicking the proficiency marker of a skill until it shows a star.");
+	}
 
-		return (cls.classFeatures || [])
-			.slice(0, level)
-			.flat()
-			.map(feature => {
+	static getFeatures ({meta: {ent: cls, subclass, level}, levelMin = 1, featureOptions = []}) {
+		return [
+			...this._getFeatures_ent({ent: cls, featuresByLevel: cls?.classFeatures, level, levelMin, featureOptions}),
+			...this._getFeatures_ent({ent: subclass, featuresByLevel: subclass?.subclassFeatures, level, levelMin, featureOptions}),
+		];
+	}
+
+	static _getFeatures_ent ({ent, featuresByLevel, level, levelMin, featureOptions}) {
+		if (!ent) return [];
+
+		return (featuresByLevel || [])
+			.flatMap((features, ix) => features.map(feature => ({feature, levelFeature: feature.level ?? ix + 1})))
+			.filter(({levelFeature}) => levelFeature >= levelMin && levelFeature <= level)
+			.filter(({feature}) => !feature.gainSubclassFeature && !CharacterSheetUtil.isAbilityScoreImprovement(feature))
+			.map(({feature, levelFeature}) => {
 				const cpy = MiscUtil.copyFast(feature);
-				const selected = featureOptions.filter(it => it.featureName === feature.name).map(it => it.name);
+				const selected = featureOptions
+					.filter(it => it.ent === ent && it.level === levelFeature && it.featureName === feature.name)
+					.map(it => it.name);
 
 				MiscUtil.getWalker({isAllowDeleteObjects: true})
 					.walk(cpy.entries || [], {
 						object: obj => {
 							if (obj.type !== "options") return obj;
-							if (CharacterSheetUtil.isOptionalfeatureOptions({cls, options: obj})) return undefined;
-							if (selected.length) obj.entries = obj.entries.filter(it => !it.name || selected.includes(it.name));
+							if (CharacterSheetUtil.isOptionalfeatureOptions({cls: ent, options: obj})) return undefined;
+							if (selected.length && obj.count != null) obj.entries = obj.entries.filter(it => !it.name || selected.includes(it.name));
 							return obj;
 						},
 					});

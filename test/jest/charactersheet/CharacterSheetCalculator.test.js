@@ -214,7 +214,7 @@ describe("Spellcasting", () => {
 		expect(derived.spellcasting.map(it => [it.sourceKey, it.ability, it.dc.total, it.attack.total])).toEqual([["class", "wis", 13, 5]]);
 		expect(derived.slots).toEqual([2, 0, 0, 0, 0, 0, 0, 0, 0]);
 		expect(derived.pactSlots).toBe(null);
-		expect([derived.cntCantrips, derived.cntPrepared]).toEqual([3, 4]);
+		expect(derived.casters).toEqual([expect.objectContaining({origin: "class", ability: "wis", cantrips: 3, prepared: 4, maxSpellLevel: 1, spellListName: "Cleric"})]);
 	});
 
 	it("Derives pact magic", () => {
@@ -239,7 +239,7 @@ describe("Spellcasting", () => {
 	it("Has no spellcasting for a fighter", () => {
 		const derived = getCharacter({cls: "Fighter"}).getDerived();
 		expect(derived.spellcasting).toEqual([]);
-		expect(derived.cntPrepared).toBe(null);
+		expect(derived.casters).toEqual([]);
 	});
 });
 
@@ -247,5 +247,115 @@ describe("Weight", () => {
 	it("Multiplies by quantity", () => {
 		const {weight} = getReferenceDerived({items: {a: {ent: getItem("Rations"), quantity: 7}, b: {ent: getItem("Mace")}}});
 		expect(weight).toEqual({carried: 18, max: 210});
+	});
+});
+
+describe("Levels", () => {
+	const getLevels = obj => Object.entries(obj).flatMap(([name, count]) => [...new Array(count)].map(() => name));
+
+	it("Uses the hit die of each class", () => {
+		const derived = getCharacter({levels: getLevels({Fighter: 2, Wizard: 1}), state: {abilityScores: SCORES}}).getDerived();
+		expect(derived.hpMax.total).toBe((10 + 1) + (6 + 1) + (4 + 1));
+		expect(derived.hitDice).toEqual([
+			{classHash: "fighter_xphb", name: "Fighter", faces: 10, total: 2, spent: 0, remaining: 2},
+			{classHash: "wizard_xphb", name: "Wizard", faces: 6, total: 1, spent: 0, remaining: 1},
+		]);
+	});
+
+	it("Uses stored hit point rolls, except at level 1", () => {
+		const char = getReference({level: 3});
+		char.comp.state.levels = char.comp.state.levels.map(({id, entity}, i) => ({id, entity: {...entity, hp: [1, 2, null][i]}}));
+		expect(char.getDerived().hpMax.total).toBe(9 + 3 + 6);
+	});
+
+	it("Gains at least one hit point per level", () => {
+		const char = getReference({level: 2, state: {abilityScores: {...SCORES, con: 3}}});
+		char.comp.state.levels = char.comp.state.levels.map(({id, entity}) => ({id, entity: {...entity, hp: 1}}));
+		expect(char.getDerived().hpMax.total).toBe(4 + 1);
+	});
+
+	const getWithFeats = ({level, uids, ability, scores, set = "0"}) => {
+		const char = getCharacter({cls: "Cleric", level, state: {abilityScores: scores}});
+		char.getGrants().choices
+			.filter(it => it.type === "feat")
+			.forEach(({key}, i) => uids[i] && char.comp.setChoice(key, [uids[i]]));
+		char.getGrants().choices.filter(it => it.type === "set").forEach(({key}) => char.comp.setChoice(key, [set]));
+		char.getGrants().choices.filter(it => it.type === "abilityScore").forEach(({key}) => char.comp.setChoice(key, [ability]));
+		return char.getDerived();
+	};
+
+	it("Applies ability score increases to every level", () => {
+		const derived = getWithFeats({level: 4, uids: ["ability score improvement|xphb"], ability: "con", scores: SCORES});
+		expect(derived.abilities.con.score).toMatchObject({base: 15, total: 15, isModified: false});
+		expect(derived.abilities.con.score.parts).toContainEqual({label: "Ability Score Improvement", value: 2});
+		expect(derived.hpMax.total).toBe(10 + 3 * 7);
+	});
+
+	it("Caps ability score increases", () => {
+		const uids = ["ability score improvement|xphb"];
+		expect(getWithFeats({level: 4, uids, ability: "wis", scores: {...SCORES, wis: 19}}).abilities.wis.score.total).toBe(20);
+		expect(getWithFeats({level: 4, uids, ability: "wis", scores: {...SCORES, wis: 22}}).abilities.wis.score.total).toBe(22);
+	});
+
+	it("Applies increases with a lower maximum first", () => {
+		const char = getCharacter({cls: "Cleric", level: 19, state: {abilityScores: {...SCORES, wis: 17}}});
+		const feats = char.getGrants().choices.filter(it => it.type === "feat");
+		const asis = feats.filter(it => it.categories.includes("G")).slice(0, 2);
+		asis.forEach(({key}) => char.comp.setChoice(key, ["ability score improvement|xphb"]));
+		char.comp.setChoice(feats.find(it => it.categories.includes("EB")).key, ["boon of fate|xphb"]);
+		char.getGrants().choices.filter(it => it.type === "set").forEach(({key}) => char.comp.setChoice(key, ["0"]));
+		char.getGrants().choices.filter(it => it.type === "abilityScore").forEach(({key}) => char.comp.setChoice(key, ["wis"]));
+		expect(char.getDerived().abilities.wis.score.total).toBe(21);
+	});
+
+	it("Limits stored rolls to the hit die", () => {
+		const char = getReference({level: 2});
+		char.comp.state.levels = char.comp.state.levels.map(({id, entity}) => ({id, entity: {...entity, hp: 500}}));
+		expect(char.getDerived().hpMax.total).toBe(9 + 9);
+	});
+
+	it("Does not treat subclasses without spellcasting as casters", () => {
+		const char = getCharacter({cls: "Fighter", level: 3});
+		char.doChoose(it => it.type === "subclass", ["arcane archer|au"]);
+		expect(char.getDerived().casters).toEqual([]);
+	});
+
+	it("Scales the proficiency bonus with the character level", () => {
+		expect(getCharacter({levels: getLevels({Fighter: 4, Wizard: 1})}).getDerived().proficiencyBonus).toBe(3);
+	});
+
+	const getSlots = derived => derived.slots.filter(Boolean);
+
+	it.each([
+		["a single half caster", {Paladin: 5}, [4, 2]],
+		["the example of the rulebook", {Ranger: 4, Sorcerer: 3}, [4, 3, 2]],
+		["two full casters", {Cleric: 1, Wizard: 1}, [3]],
+		["a caster and a martial class", {Fighter: 5, Wizard: 3}, [4, 2]],
+		["a half caster rounded up", {Paladin: 1, Cleric: 1}, [3]],
+	])("Derives slots of %s", (_, levels, expected) => {
+		expect(getSlots(getCharacter({levels: getLevels(levels)}).getDerived())).toEqual(expected);
+	});
+
+	it("Derives third caster slots", () => {
+		const char = getCharacter({levels: getLevels({Fighter: 7})});
+		expect(getSlots(char.getDerived())).toEqual([]);
+		char.doChoose(it => it.type === "subclass", ["eldritch knight|xphb"]);
+		const derived = char.getDerived();
+		expect(getSlots(derived)).toEqual([4, 2]);
+		expect(derived.casters).toEqual([expect.objectContaining({origin: "class", ability: "int", cantrips: 2, prepared: 5, maxSpellLevel: 2, spellListName: "Wizard"})]);
+		expect(derived.spellcasting.map(it => [it.sourceKey, it.name, it.ability])).toEqual([["class", "Fighter", "int"]]);
+	});
+
+	it("Combines third casters, rounding down", () => {
+		const char = getCharacter({levels: getLevels({Wizard: 3, Fighter: 7})});
+		char.doChoose(it => it.type === "subclass" && it.owner === "class:fighter_xphb", ["eldritch knight|xphb"]);
+		expect(getSlots(char.getDerived())).toEqual([4, 3, 2]);
+	});
+
+	it("Keeps pact magic apart", () => {
+		const derived = getCharacter({levels: getLevels({Warlock: 5, Cleric: 3})}).getDerived();
+		expect(derived.pactSlots).toEqual({count: 2, level: 3});
+		expect(getSlots(derived)).toEqual([4, 2]);
+		expect(derived.casters.map(it => [it.name, it.prepared, it.maxSpellLevel])).toEqual([["Warlock", 6, 3], ["Cleric", 6, 2]]);
 	});
 });

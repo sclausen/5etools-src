@@ -40,8 +40,7 @@ export class CharacterSheetUiHeader extends CharacterSheetUiModuleBase {
 
 		this._dispShield = veT`<div class="ve-muted ve-small"></div>`;
 		this._dispHp = veT`<div></div>`;
-		this._dispHitDice = veT`<div class="ve-flex-vh-center"></div>`;
-		this._dispHitDiceFaces = veT`<div class="ve-muted ve-small"></div>`;
+		this._dispHitDice = veT`<div class="ve-flex-col"></div>`;
 		this._dispDeathSaves = veT`<div></div>`;
 		this._dispProficiencyBonus = veT`<div class="ve-charsheet__value--large"></div>`;
 		this._dispSize = veT`<div class="ve-charsheet__value--large"></div>`;
@@ -72,7 +71,7 @@ export class CharacterSheetUiHeader extends CharacterSheetUiModuleBase {
 				<div><div class="ve-muted ve-small">Temporary</div>${iptHpTemp}</div>
 				${this._getWrpHpControls()}
 			</div>
-			${this._getBox({title: "Hit Dice", body: this._dispHitDice, footer: this._dispHitDiceFaces})}
+			${this._getBox({title: "Hit Dice", body: this._dispHitDice})}
 			${this._getBox({title: this._rollerDeathSave.ele, body: this._dispDeathSaves})}
 		</div>`
 			.vee.appendTo(parent);
@@ -146,10 +145,10 @@ export class CharacterSheetUiHeader extends CharacterSheetUiModuleBase {
 
 		this._doIfChanged({
 			ident: "origin",
-			data: [state.levels, state.refBackground, state.refSpecies],
+			data: [grants.classes.map(it => [it.hash, it.level, it.subclassName]), state.refBackground, state.refSpecies],
 			fn: () => {
 				const links = [
-					{ref: state.levels[0]?.entity.ref, ent: resolved.cls, suffix: ` ${state.levels.length}`},
+					...grants.classes.map(({ref, ent, level, subclassName}) => ({ref, ent, suffix: ` ${level}${subclassName ? ` (${subclassName.qq()})` : ""}`})),
 					{ref: state.refSpecies, ent: resolved.species},
 					{ref: state.refBackground, ent: resolved.background},
 				]
@@ -188,23 +187,28 @@ export class CharacterSheetUiHeader extends CharacterSheetUiModuleBase {
 
 		this._doIfChanged({
 			ident: "hitDice",
-			data: [state.hitDiceSpent, derived.level],
+			data: derived.hitDice,
 			fn: () => {
-				const remaining = CharacterSheetPlay.getHitDiceRemaining(ctx);
-				this._dispHitDice
-					.vee.empty()
-					.vee.appends(CharacterSheetUiUtil.getIptInt({
-						value: remaining,
-						min: 0,
-						max: derived.level,
-						title: "Remaining Hit Dice",
-						clazz: "ve-charsheet__ipt-large",
-						fnSet: value => this._comp.state.hitDiceSpent = derived.level - value,
-					}))
-					.vee.appends(veT`<div class="ve-charsheet__value--large">/ ${derived.level}</div>`);
+				this._dispHitDice.vee.empty();
+				if (!derived.hitDice.length) return CharacterSheetUiUtil.getMuted("None").vee.appendTo(this._dispHitDice);
+				derived.hitDice
+					.forEach(({classHash, name, faces, total, remaining}) => {
+						const ipt = CharacterSheetUiUtil.getIptInt({
+							value: remaining,
+							min: 0,
+							max: total,
+							title: `Remaining ${name} Hit Dice`,
+							clazz: "ve-charsheet__ipt-large ve-w-40p ve-mr-1",
+							fnSet: value => this._comp.setObjectValue("hitDiceSpent", classHash, total - value || null),
+						});
+						veT`<div class="ve-flex-vh-center" title="${name.qq()}">
+							${ipt}
+							<div class="ve-no-wrap"><span class="ve-charsheet__value--large">/ ${total}</span> <span class="ve-muted ve-small">d${faces}</span></div>
+						</div>`
+							.vee.appendTo(this._dispHitDice);
+					});
 			},
 		});
-		this._dispHitDiceFaces.vee.txt(derived.hitDiceFaces ? `d${derived.hitDiceFaces}` : "");
 
 		this._doIfChanged({
 			ident: "deathSaves",

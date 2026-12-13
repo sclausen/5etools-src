@@ -32,14 +32,26 @@ export class CharacterSheetUiTabSpells extends CharacterSheetUiModuleBase {
 	}
 
 	async _pHandleClick_addSpell () {
-		const {cls} = this._ui.ctx.resolved;
-		const isCaster = !!cls?.spellcastingAbility;
-		const refs = await this._ui.pickers.pGetUserSpells({filterExpression: isCaster ? `class=${cls.name}` : null});
-		this.constructor.doAddSpells({comp: this._comp, refs, sourceKey: isCaster ? ORIGIN__CLASS : SOURCE_KEY__CUSTOM});
+		const comp = this._comp;
+		const {casters} = this._ui.ctx.derived;
+
+		const ixCaster = casters.length <= 1
+			? 0
+			: await InputUiUtil.pGetUserEnum({
+				title: "Add Spells To",
+				values: [...casters.map(it => it.name), "Custom"],
+				fnDisplay: it => it,
+				default: casters[0].name,
+			});
+		if (ixCaster == null) return;
+		const caster = casters[ixCaster];
+
+		const refs = await this._ui.pickers.pGetUserSpells({filterExpression: caster ? `class=${caster.spellListName}` : null});
+		this.constructor.doAddSpells({comp, refs, classHash: caster?.classHash});
 	}
 
-	static doAddSpells ({comp, refs, sourceKey}) {
-		const classHash = sourceKey === ORIGIN__CLASS ? comp.state.levels[0].entity.ref.hash : null;
+	static doAddSpells ({comp, refs, classHash = null}) {
+		const sourceKey = classHash ? ORIGIN__CLASS : SOURCE_KEY__CUSTOM;
 		refs
 			.filter(ref => !comp.state.spells.some(({entity}) => entity.sourceKey === sourceKey && entity.classHash === classHash && entity.ref.hash === ref.hash))
 			.forEach(ref => comp.addCollectionItem("spells", {ref, sourceKey, classHash, isPrepared: true}));
@@ -47,11 +59,11 @@ export class CharacterSheetUiTabSpells extends CharacterSheetUiModuleBase {
 
 	/* -------------------------------------------- */
 
-	static getCounts ({spells, derived}) {
-		const spellsClass = spells.filter(it => !it.isGranted && it.sourceKey === ORIGIN__CLASS && it.ent);
+	static getCounts ({spells, caster}) {
+		const spellsClass = spells.filter(it => it.sourceKey === caster.origin && it.ent && (!it.isGranted || it.isPreparable));
 		return {
-			cantrips: {current: spellsClass.filter(it => it.ent.level === 0).length, max: derived.cntCantrips},
-			prepared: {current: spellsClass.filter(it => it.ent.level > 0 && it.isPrepared).length, max: derived.cntPrepared},
+			cantrips: {current: spellsClass.filter(it => it.ent.level === 0).length, max: caster.cantrips},
+			prepared: {current: spellsClass.filter(it => it.ent.level > 0 && it.isPrepared).length, max: caster.prepared},
 		};
 	}
 
@@ -73,7 +85,7 @@ export class CharacterSheetUiTabSpells extends CharacterSheetUiModuleBase {
 
 		this._doIfChanged({
 			ident: "slots",
-			data: [derived.slots, derived.pactSlots, state.slotsSpent, state.pactSlotsSpent, this.constructor.getCounts(ctx)],
+			data: [derived.slots, derived.pactSlots, state.slotsSpent, state.pactSlotsSpent, this._getCasterCounts(ctx)],
 			fn: () => this._update_slots(ctx),
 		});
 
@@ -82,6 +94,10 @@ export class CharacterSheetUiTabSpells extends CharacterSheetUiModuleBase {
 			data: [spells.map(({ent, ...rest}) => [rest, ent?.name]), state.freeCastsSpent],
 			fn: () => this._update_spells(ctx),
 		});
+	}
+
+	_getCasterCounts ({spells, derived: {casters}}) {
+		return casters.map(caster => ({name: caster.name, ...this.constructor.getCounts({spells, caster})}));
 	}
 
 	_update_sources (ctx) {
@@ -121,9 +137,20 @@ export class CharacterSheetUiTabSpells extends CharacterSheetUiModuleBase {
 		const {state, derived} = ctx;
 		this._dispSlots.vee.empty();
 
-		const {cantrips, prepared} = this.constructor.getCounts(ctx);
-		if (cantrips.max != null || cantrips.current) CharacterSheetUiUtil.getRow({name: "Cantrips", value: this.constructor.getCountDisplay(cantrips)}).vee.appendTo(this._dispSlots);
-		if (prepared.max != null || prepared.current) CharacterSheetUiUtil.getRow({name: "Prepared", value: this.constructor.getCountDisplay(prepared)}).vee.appendTo(this._dispSlots);
+		const counts = this._getCasterCounts(ctx);
+		counts
+			.flatMap(({name, cantrips, prepared}) => [
+				{name, label: "Cantrips", count: cantrips},
+				{name, label: "Prepared", count: prepared},
+			])
+			.filter(({count}) => count.max != null || count.current)
+			.forEach(({name, label, count}) => {
+				CharacterSheetUiUtil.getRow({
+					name: `${counts.length > 1 ? `${name.qq()} ` : ""}${label}`,
+					value: this.constructor.getCountDisplay(count),
+				})
+					.vee.appendTo(this._dispSlots);
+			});
 
 		derived.slots
 			.forEach((count, ix) => {
@@ -182,26 +209,29 @@ export class CharacterSheetUiTabSpells extends CharacterSheetUiModuleBase {
 	}
 
 	_getRow ({ctx, spellMeta}) {
-		const {id, uid, ref, ent, isGranted, isPrepared, freeCasts, sourceKey, sourceName} = spellMeta;
+		const {id, uid, ref, ent, isGranted, isPreparable, isPrepared, freeCasts, sourceKey, sourceName} = spellMeta;
+
+		const keySpell = CharacterSheetPlay.getSpellKey(spellMeta);
 
 		const ptPrepared = !ent?.level
 			? ""
-			: isGranted
+			: isGranted && !isPreparable
 				? `<span title="Always prepared">Always</span>`
 				: CharacterSheetUiUtil.getPips({
 					count: 1,
 					spent: isPrepared ? 1 : 0,
 					title: `Prepare ${ent.name}`,
-					fnSet: value => this._comp.updateCollectionItem("spells", id, {isPrepared: !!value}),
+					fnSet: value => isPreparable
+						? this._comp.setObjectValue("spellsPrepared", keySpell, value ? true : null)
+						: this._comp.updateCollectionItem("spells", id, {isPrepared: !!value}),
 				});
 
-		const keyFreeCasts = CharacterSheetPlay.getFreeCastsKey(spellMeta);
 		const ptFreeCasts = freeCasts
 			? CharacterSheetUiUtil.getPips({
 				count: freeCasts.count,
-				spent: ctx.state.freeCastsSpent[keyFreeCasts] || 0,
+				spent: ctx.state.freeCastsSpent[keySpell] || 0,
 				title: `Cast ${CharacterSheetUtil.getRefDisplayName({ref, ent})} without a slot`,
-				fnSet: value => this._comp.setObjectValue("freeCastsSpent", keyFreeCasts, value || null),
+				fnSet: value => this._comp.setObjectValue("freeCastsSpent", keySpell, value || null),
 			})
 			: null;
 

@@ -10,6 +10,8 @@ import {patchLoadJson, unpatchLoadJson} from "../../../node/util.js";
 import {CharacterSheetCalculator} from "../../../js/charactersheet/charactersheet-calculator.js";
 import {CharacterSheetComponent} from "../../../js/charactersheet/charactersheet-component.js";
 import {CharacterSheetGrants} from "../../../js/charactersheet/charactersheet-grants.js";
+import {CharacterSheetLevels} from "../../../js/charactersheet/charactersheet-levels.js";
+import {CharacterSheetUtil} from "../../../js/charactersheet/charactersheet-util.js";
 
 const _TOOL_NAMES = {
 	anyArtisansTool: ["smith's tools", "weaver's tools"],
@@ -23,14 +25,15 @@ let _data = null;
 export const pLoadTestData = async () => {
 	patchLoadJson();
 	try {
-		const [classes, backgrounds, species, feats, items] = await Promise.all([
+		const [classes, subclasses, backgrounds, species, feats, items] = await Promise.all([
 			DataLoader.pCacheAndGetAllSite("class"),
+			DataLoader.pCacheAndGetAllSite("subclass"),
 			DataLoader.pCacheAndGetAllSite(UrlUtil.PG_BACKGROUNDS),
 			DataLoader.pCacheAndGetAllSite(UrlUtil.PG_RACES),
 			DataLoader.pCacheAndGetAllSite(UrlUtil.PG_FEATS),
 			DataLoader.pCacheAndGetAllSite(UrlUtil.PG_ITEMS),
 		]);
-		_data = {classes, backgrounds, species, feats, items};
+		_data = {classes, subclasses, backgrounds, species, feats, items};
 	} finally {
 		unpatchLoadJson();
 	}
@@ -49,18 +52,28 @@ export const getClass = (name, source = "XPHB") => _find("classes", name, source
 export const getBackground = (name, source = "XPHB") => _find("backgrounds", name, source);
 export const getFeatByUid = uid => _data.feats.find(it => DataUtil.proxy.getUid("feat", it) === uid.toLowerCase());
 
-export const getCharacter = ({cls = null, background = null, species = null, level = 1, state = {}, items = {}} = {}) => {
+export const getSubclasses = cls => _data.subclasses.filter(it => it.className === cls.name && it.classSource === cls.source);
+
+const _getClassRef = ent => CharacterSheetUtil.getRef({page: UrlUtil.PG_CLASSES, ent});
+
+export const getCharacter = ({cls = null, levels = null, background = null, species = null, level = 1, state = {}, items = {}} = {}) => {
+	const classNames = levels || (cls ? [...new Array(level)].map(() => cls) : []);
+	const classes = {};
+	const addClass = ent => classes[_getClassRef(ent).hash] = ent;
+	classNames.unique().forEach(name => addClass(getClass(name)));
+
 	const comp = new CharacterSheetComponent();
 	comp.setStateFrom({
 		state: {
-			levels: cls ? [...new Array(level)].map((_, i) => ({id: `level-${i}`, entity: {}})) : [],
+			levels: classNames.map((name, i) => ({id: `level-${i}`, entity: {ref: _getClassRef(getClass(name))}})),
 			inventory: Object.entries(items).map(([id, {ent, ...rest}]) => ({id, entity: {ref: null, name: ent?.name, quantity: 1, isEquipped: true, ...rest}})),
 			...state,
 		},
 	});
 
 	const resolved = {
-		cls: cls ? getClass(cls) : null,
+		get cls () { return classes[comp.state.levels[0]?.entity.ref.hash] || null; },
+		classes,
 		background: background ? getBackground(background) : null,
 		species: species ? _find("species", species, "XPHB") : null,
 		feats: {},
@@ -74,11 +87,17 @@ export const getCharacter = ({cls = null, background = null, species = null, lev
 		resolved,
 		fnGetFeat: getFeatByUid,
 		fnGetToolNames: group => _TOOL_NAMES[group],
+		fnGetSubclasses: ent => getSubclasses(ent),
 	});
 
 	const doChoose = (fnFilter, values) => comp.setChoice(getGrants().choices.find(fnFilter).key, values);
 
 	const getDerived = () => CharacterSheetCalculator.getDerived({state: comp.state, resolved, grants: getGrants()});
 
-	return {comp, resolved, getGrants, doChoose, getDerived};
+	const setClass = ent => {
+		addClass(ent);
+		comp.assign(CharacterSheetLevels.getWithPrimary({state: comp.state, ref: _getClassRef(ent)}));
+	};
+
+	return {comp, resolved, setClass, getGrants, doChoose, getDerived};
 };

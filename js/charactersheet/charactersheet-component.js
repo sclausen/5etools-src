@@ -62,8 +62,16 @@ export class CharacterSheetComponent extends BaseComponent {
 		};
 		state.details = {...stateDefault.details, ...state.details};
 		state.abilityScores = {...stateDefault.abilityScores, ...state.abilityScores};
+		state.hitDiceSpent = this._getMigratedHitDiceSpent(state);
+		state.schemaVersion = SCHEMA_VERSION;
 
 		super.setStateFrom({state}, isOverwrite);
+	}
+
+	_getMigratedHitDiceSpent ({hitDiceSpent, levels}) {
+		if (typeof hitDiceSpent !== "number") return hitDiceSpent || {};
+		const hash = levels[0]?.entity.ref?.hash;
+		return hitDiceSpent && hash ? {[hash]: hitDiceSpent} : {};
 	}
 
 	_getDefaultState () {
@@ -94,10 +102,11 @@ export class CharacterSheetComponent extends BaseComponent {
 
 			hpCurrent: null,
 			hpTemp: 0,
-			hitDiceSpent: 0,
+			hitDiceSpent: {},
 			slotsSpent: {},
 			pactSlotsSpent: 0,
 			freeCastsSpent: {},
+			spellsPrepared: {},
 			deathSavesSuccess: 0,
 			deathSavesFailure: 0,
 			hasInspiration: false,

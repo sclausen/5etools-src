@@ -16,6 +16,8 @@ export class CharacterSheetBuilderChoices extends CharacterSheetUiModuleBase {
 
 	_getChoices (ctx) { return ctx.grants.choices.filter(choice => this._fnFilter(choice)); }
 
+	isEmpty (ctx) { return !this._getChoices(ctx).length; }
+
 	getCntOpen (ctx) { return this._getChoices(ctx).filter(it => !it.isComplete).length; }
 
 	/* -------------------------------------------- */
@@ -134,7 +136,13 @@ export class CharacterSheetBuilderChoices extends CharacterSheetUiModuleBase {
 				if (nxt.length > choice.count) JqueryUtil.doToast({type: "warning", content: `You can choose ${choice.count}. Additional selections were ignored.`});
 				this._comp.setChoice(choice.key, nxt.slice(0, choice.count));
 			});
-		return veT`<div class="ve-flex ve-flex-wrap">${this._getEleChips({choice})}${btn}</div>`;
+
+		const btnsSuggestion = (choice.suggestions || [])
+			.filter(value => !choice.selected.includes(value))
+			.map(value => veT`<button class="ve-btn ve-btn-xs ve-btn-default ve-mr-1 ve-mb-1">${this._getDisplay({choice, value}).qq()}</button>`
+				.vee.onn("click", () => this._doToggle({choice, value})));
+
+		return veT`<div class="ve-flex ve-flex-wrap">${this._getEleChips({choice})}${btnsSuggestion}${btn}</div>`;
 	}
 
 	async _pGetUserRefs ({choice}) {
