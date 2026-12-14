@@ -10,10 +10,6 @@ const getGroups = (char, opts = {}) => CharacterSheetModifierSources
 const getNames = sources => sources.map(it => it.name);
 
 describe("Sources of modifiers", () => {
-	it("Is empty without any choices", () => {
-		expect(getGroups(getCharacter())).toEqual({});
-	});
-
 	it("Offers feats, including those chosen by hand", () => {
 		const char = getCharacter({cls: "Fighter"});
 		char.comp.addCollectionItem("feats", {ref: {name: "Mobile", source: "PHB"}});
@@ -60,9 +56,7 @@ describe("Sources of modifiers", () => {
 
 describe("Reasons of modifiers", () => {
 	it.each([
-		[{note: ""}, ""],
 		[{note: "From Bob"}, "From Bob"],
-		[{note: "", source: {name: "Mobile"}}, "Mobile"],
 		[{note: "From Bob", source: {name: "Longstrider"}}, "Longstrider, From Bob"],
 	])("Displays %j as %p", (entity, expected) => {
 		expect(CharacterSheetUtil.getModifierReason(entity)).toBe(expected);

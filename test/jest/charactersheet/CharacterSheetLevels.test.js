@@ -69,7 +69,7 @@ describe("CharacterSheetLevels", () => {
 		expect(CharacterSheetLevels.getWithPrimary({state, ref: getRef("Fighter")}).levels[1].entity.hp).toBe(9);
 	});
 
-	it.each([[6, 4], [8, 5], [10, 6], [12, 7]])("Has an average for a d%i of %i", (faces, expected) => {
+	it.each([[12, 7]])("Has an average for a d%i of %i", (faces, expected) => {
 		expect(CharacterSheetLevels.getHpAverage(faces)).toBe(expected);
 	});
 

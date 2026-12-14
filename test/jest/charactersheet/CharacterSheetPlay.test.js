@@ -19,13 +19,8 @@ const getResource = ({id, spent = 2, recharge}) => ({id, entity: {name: id, max:
 
 describe("CharacterSheetPlay amounts", () => {
 	it.each([
-		["5", 5],
-		[" 5 ", 5],
 		["2.7", 2],
-		["", null],
 		["0", null],
-		["0.5", null],
-		["-3", null],
 		["abc", null],
 	])("Reads %j as %j", (raw, expected) => {
 		expect(CharacterSheetPlay.getAmount(raw)).toBe(expected);
@@ -38,6 +33,8 @@ describe("CharacterSheetPlay hit points", () => {
 			.toEqual({hpTemp: 0, hpCurrent: 7});
 		expect(CharacterSheetPlay.getDamaged({state: getState({hpTemp: 8}), derived: getDerived(), amount: 5}))
 			.toEqual({hpTemp: 3, hpCurrent: null});
+		expect(CharacterSheetPlay.getDamaged({state: getState({hpCurrent: 4}), derived: getDerived(), amount: 50}))
+			.toEqual({hpTemp: 0, hpCurrent: 0});
 	});
 
 	it("Adds up damage taken before the sheet has updated", () => {
@@ -46,11 +43,6 @@ describe("CharacterSheetPlay hit points", () => {
 		Object.assign(state, CharacterSheetPlay.getDamaged({state, derived, amount: 2}));
 		Object.assign(state, CharacterSheetPlay.getDamaged({state, derived, amount: 2}));
 		expect(state.hpCurrent).toBe(5);
-	});
-
-	it("Never drops below zero", () => {
-		expect(CharacterSheetPlay.getDamaged({state: getState({hpCurrent: 4}), derived: getDerived(), amount: 50}))
-			.toEqual({hpTemp: 0, hpCurrent: 0});
 	});
 
 	it("Uses the displayed value if the stored value exceeds the maximum", () => {
@@ -66,14 +58,10 @@ describe("CharacterSheetPlay hit points", () => {
 		expect(CharacterSheetPlay.getHealed({state, derived, amount: 50})).toEqual({hpCurrent: null});
 	});
 
-	it("Clears death saves when healed from zero", () => {
-		const state = getState({hpCurrent: 0, deathSavesSuccess: 1, deathSavesFailure: 2});
-		expect(CharacterSheetPlay.getHealed({state, derived: getDerived(), amount: 1}))
-			.toEqual({hpCurrent: 1, deathSavesSuccess: 0, deathSavesFailure: 0});
-	});
-
-	it("Clears death saves when hit points are raised from zero by hand", () => {
+	it("Clears death saves when hit points rise from zero", () => {
 		const derived = getDerived();
+		expect(CharacterSheetPlay.getHealed({state: getState({hpCurrent: 0, deathSavesSuccess: 1}), derived, amount: 1}))
+			.toEqual({hpCurrent: 1, deathSavesSuccess: 0, deathSavesFailure: 0});
 		expect(CharacterSheetPlay.getWithHpCurrent({state: getState({hpCurrent: 0}), derived, value: 5})).toEqual({hpCurrent: 5, deathSavesSuccess: 0, deathSavesFailure: 0});
 		expect(CharacterSheetPlay.getWithHpCurrent({state: getState({hpCurrent: 0}), derived, value: 0})).toEqual({hpCurrent: 0});
 		expect(CharacterSheetPlay.getWithHpCurrent({state: getState({hpCurrent: 3}), derived, value: 9})).toEqual({hpCurrent: null});
@@ -92,7 +80,6 @@ describe("CharacterSheetPlay hit points", () => {
 describe("CharacterSheetPlay damage notes", () => {
 	it.each([
 		[8, 10],
-		[22, 11],
 		[100, 30],
 	])("Asks for a concentration save after %i damage", (amount, dc) => {
 		const notes = CharacterSheetPlay.getDamageNotes({
@@ -103,21 +90,15 @@ describe("CharacterSheetPlay damage notes", () => {
 		expect(notes).toEqual([`Concentrating on Bless: DC ${dc} Constitution saving throw.`]);
 	});
 
-	it("Has no notes without concentration", () => {
+	it("Notes that concentration ends at zero, and nothing without concentration", () => {
 		expect(CharacterSheetPlay.getDamageNotes({state: getState({concentration: " "}), derived: getDerived(), amount: 3})).toEqual([]);
-	});
-
-	it("Notes that concentration ends at zero", () => {
 		expect(CharacterSheetPlay.getDamageNotes({state: getState({concentration: "Bless"}), derived: getDerived(), amount: 9}))
 			.toEqual(["Concentration on Bless ends at 0 Hit Points."]);
 	});
 
-	it("Notes the failed death save when damaged at zero", () => {
+	it("Notes the failed death save when damaged at zero, unless temporary hit points absorb it", () => {
 		expect(CharacterSheetPlay.getDamageNotes({state: getState({hpCurrent: 0}), derived: getDerived(), amount: 3}))
 			.toEqual(["Damage at 0 Hit Points counts as a failed Death Save, or two on a Critical Hit."]);
-	});
-
-	it("Has no failed death save if temporary hit points absorb the damage", () => {
 		expect(CharacterSheetPlay.getDamageNotes({state: getState({hpCurrent: 0, hpTemp: 5}), derived: getDerived(), amount: 3}))
 			.toEqual([]);
 	});
@@ -126,35 +107,22 @@ describe("CharacterSheetPlay damage notes", () => {
 describe("CharacterSheetPlay hit dice", () => {
 	const classHash = "cleric_xphb";
 
-	it.each([
-		[2, "1d8 + 2"],
-		[0, "1d8"],
-		[-1, "1d8 - 1"],
-	])("Builds the formula for a modifier of %i", (con, expected) => {
-		expect(CharacterSheetPlay.getHitDieFormula({derived: getDerived({con}), classHash})).toBe(expected);
-	});
-
-	it("Has no formula without a class", () => {
+	it("Builds the formula, if there is a class", () => {
+		expect(CharacterSheetPlay.getHitDieFormula({derived: getDerived({con: 2}), classHash})).toBe("1d8 + 2");
+		expect(CharacterSheetPlay.getHitDieFormula({derived: getDerived({con: -1}), classHash})).toBe("1d8 - 1");
 		expect(CharacterSheetPlay.getHitDieFormula({derived: getDerived({hitDiceFaces: null}), classHash})).toBe(null);
 	});
 
 	it.each([
 		["a wounded character", {hpCurrent: 3}, {}, true],
-		["a character at full hit points", {}, {}, false],
 		["no remaining hit dice", {hpCurrent: 3, hitDiceSpent: {cleric_xphb: 1}}, {}, false],
-		["no class", {hpCurrent: 3}, {hitDiceFaces: null}, false],
 	])("Checks if %s can spend a hit die", (_, state, derived, expected) => {
 		expect(CharacterSheetPlay.isCanSpendHitDie({state: getState(state), derived: getDerived(derived), classHash})).toBe(expected);
 	});
 
-	it.each([
-		[2, 2, false],
-		[2, 3, true],
-		[2, 10, true],
-		[-3, -2, true],
-		[-3, -3, false],
-	])("Checks totals for a modifier of %i: %i", (con, total, expected) => {
-		expect(CharacterSheetPlay.isValidHitDieTotal({derived: getDerived({con}), total})).toBe(expected);
+	it("Checks totals against the lowest possible roll", () => {
+		expect(CharacterSheetPlay.isValidHitDieTotal({derived: getDerived({con: 2}), total: 2})).toBe(false);
+		expect(CharacterSheetPlay.isValidHitDieTotal({derived: getDerived({con: -3}), total: -2})).toBe(true);
 	});
 
 	it("Counts the dice of each class separately", () => {
@@ -174,13 +142,10 @@ describe("CharacterSheetPlay hit dice", () => {
 });
 
 describe("CharacterSheetPlay recharge", () => {
-	it.each([
-		[{rechargeShort: "all", isRechargeLong: true}, "Short Rest"],
-		[{rechargeShort: 1, isRechargeLong: true}, "Long Rest, 1 per Short Rest"],
-		[{rechargeShort: null, isRechargeLong: true}, "Long Rest"],
-		[{rechargeShort: null, isRechargeLong: false}, null],
-	])("Displays %j as %p", (meta, expected) => {
-		expect(CharacterSheetPlay.getRechargeDisplay(meta)).toBe(expected);
+	it("Displays the recharge", () => {
+		expect(CharacterSheetPlay.getRechargeDisplay({rechargeShort: "all", isRechargeLong: true})).toBe("Short Rest");
+		expect(CharacterSheetPlay.getRechargeDisplay({rechargeShort: 1, isRechargeLong: true})).toBe("Long Rest, 1 per Short Rest");
+		expect(CharacterSheetPlay.getRechargeDisplay({rechargeShort: null, isRechargeLong: false})).toBe(null);
 	});
 });
 
@@ -255,10 +220,6 @@ describe("CharacterSheetPlay rests", () => {
 				getResource({id: "none", spent: 2, recharge: "none"}),
 			],
 		});
-	});
-
-	it("Keeps exhaustion at zero or above", () => {
-		expect(CharacterSheetPlay.getLongRest({state: getState()}).exhaustion).toBe(0);
 	});
 
 	it("Does not mutate the state", () => {

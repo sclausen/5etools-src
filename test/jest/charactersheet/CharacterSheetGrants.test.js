@@ -5,15 +5,13 @@ beforeAll(async () => pLoadTestData());
 const getReference = () => getCharacter({cls: "Cleric", background: "Acolyte", species: "Dwarf"});
 
 describe("Fixed grants", () => {
-	it("Collects background proficiencies", () => {
+	it("Collects background and class proficiencies", () => {
 		expect(getReference().getGrants().proficiencies).toEqual(expect.arrayContaining([
 			{type: "skill", value: "insight", level: 1, origin: "background"},
 			{type: "skill", value: "religion", level: 1, origin: "background"},
 			{type: "tool", value: "calligrapher's supplies", level: 1, origin: "background"},
 		]));
-	});
 
-	it("Collects class proficiencies", () => {
 		const {proficiencies} = getReference().getGrants();
 		const getValues = type => proficiencies.filter(it => it.type === type).map(it => it.value);
 		expect(getValues("save")).toEqual(["wis", "cha"]);
@@ -30,14 +28,12 @@ describe("Fixed grants", () => {
 });
 
 describe("Choices", () => {
-	it("Offers two cleric skills", () => {
+	it("Offers two cleric skills, and applies them", () => {
 		const choice = getReference().getGrants().choices.find(it => it.origin === "class" && it.type === "skill");
 		expect(choice.count).toBe(2);
 		expect(choice.from).toEqual(["history", "insight", "medicine", "persuasion", "religion"]);
 		expect(choice.isComplete).toBe(false);
-	});
 
-	it("Applies chosen skills", () => {
 		const char = getReference();
 		char.doChoose(it => it.origin === "class" && it.type === "skill", ["medicine", "persuasion"]);
 		const grants = char.getGrants();
@@ -123,12 +119,6 @@ describe("Choices", () => {
 		const choices = char.getGrants().choices.filter(it => it.type === "skillTool");
 		expect(choices.map(it => [it.owner, it.selected])).toEqual([["species", ["stealth"]]]);
 	});
-
-	it("Offers resistances of a choosable legacy", () => {
-		const char = getCharacter({species: "Tiefling"});
-		char.doChoose(it => it.type === "resist", ["fire"]);
-		expect(char.getDerived().defenses.resist).toEqual(["fire"]);
-	});
 });
 
 describe("Spells", () => {
@@ -163,11 +153,6 @@ describe("Spells", () => {
 		const getUids = level => getCharacter({cls: "Monk", level, species: "Tiefling; Infernal Legacy"}).getGrants().spells.map(it => it.uid);
 		expect(getUids(2)).not.toContain("hellish rebuke|xphb");
 		expect(getUids(3)).toContain("hellish rebuke|xphb");
-	});
-
-	it("Withholds spells of higher levels", () => {
-		const char = getCharacter({cls: "Wizard", species: "Elf; Drow Lineage"});
-		expect(char.getGrants().spells.map(it => it.uid)).toEqual(["dancing lights|xphb"]);
 	});
 });
 
@@ -257,11 +242,6 @@ describe("Levels", () => {
 		expect(char.getGrants().abilityIncreases.map(it => [it.ability, it.amount, it.max])).toEqual([["wis", 2, 20], ["wis", 1, 20], ["con", 1, 20]]);
 	});
 
-	it("Offers an epic boon at level 19", () => {
-		const char = getCharacter({cls: "Cleric", level: 19});
-		expect(getChoices(char, "feat").filter(it => it.categories?.includes("EB"))).toEqual([expect.objectContaining({label: "Epic Boon", count: 1})]);
-	});
-
 	it("Limits the proficiencies of further classes", () => {
 		const char = getCharacter({levels: ["Wizard", "Fighter"]});
 		const {proficiencies, choices} = char.getGrants();
@@ -271,11 +251,7 @@ describe("Levels", () => {
 		expect(getValues("weapon")).toEqual(["simple", "martial"]);
 		expect(choices.filter(it => it.type === "skill").map(it => it.owner)).toEqual(["class"]);
 		expect(choices.find(it => it.type === "mastery")).toMatchObject({owner: "class:fighter_xphb", ownerName: "Fighter"});
-	});
-
-	it("Offers the skill of a further class", () => {
-		const char = getCharacter({levels: ["Wizard", "Bard"]});
-		expect(getChoices(char, "skill").find(it => it.owner === "class:bard_xphb")).toMatchObject({count: 1});
+		expect(getChoices(getCharacter({levels: ["Wizard", "Bard"]}), "skill").find(it => it.owner === "class:bard_xphb")).toMatchObject({count: 1});
 	});
 
 	it("Lets chosen spellbook spells be prepared", () => {

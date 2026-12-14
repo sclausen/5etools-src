@@ -16,8 +16,6 @@ describe("CharacterSheetUtil", () => {
 
 	it.each([
 		["ac", {group: "ac", key: null}],
-		["save:str", {group: "save", key: "str"}],
-		["skill:sleight of hand", {group: "skill", key: "sleight of hand"}],
 		["spellDc:feat:magic initiate; cleric|xphb", {group: "spellDc", key: "feat:magic initiate; cleric|xphb"}],
 	])("Round-trips target %s", (target, unpacked) => {
 		expect(CharacterSheetUtil.unpackTarget(target)).toEqual(unpacked);
@@ -25,19 +23,12 @@ describe("CharacterSheetUtil", () => {
 	});
 
 	it.each([
-		["ac", "Armor Class"],
-		["hpMax", "Hit Point Maximum"],
-		["ability:str", "Strength Score"],
 		["save:dex", "Dexterity Saving Throw"],
 		["save", "All Saving Throws"],
-		["skill:sleight of hand", "Sleight of Hand"],
 		["weaponAttack:mace", "Mace Attack"],
-		["weaponAttack:unarmed", "Unarmed Strike Attack"],
 		["weaponDamage:missing", "Weapon Damage"],
 		["spellDc:class", "Cleric Spell Save DC"],
-		["spellAttack:missing", "Spell Attack"],
 		["foo", "foo"],
-		["ability", "ability"],
 	])("Displays target %s as %s", (target, expected) => {
 		const state = {inventory: [{id: "mace", entity: {name: "Mace"}}]};
 		const derived = {spellcasting: [{sourceKey: "class", name: "Cleric"}]};

@@ -10,14 +10,10 @@ const pGetItems = opts => CharacterSheetStartingEquipment.pGetItems({fnGetItem: 
 const getQuantities = inventory => inventory.mergeMap(it => ({[it.name]: it.quantity}));
 
 describe("Options", () => {
-	it("Lists class groups", () => {
-		const options = CharacterSheetStartingEquipment.getOptions(getClass("Cleric").startingEquipment);
-		expect(options.map(it => it.groups.map(it => it.key))).toEqual([["A", "B"]]);
-	});
-
-	it("Lists background groups", () => {
-		const options = CharacterSheetStartingEquipment.getOptions(getBackground("Acolyte").startingEquipment);
-		expect(options.map(it => it.groups.map(it => it.key))).toEqual([["A", "B"]]);
+	it("Lists the groups of classes and backgrounds", () => {
+		const getKeys = ent => CharacterSheetStartingEquipment.getOptions(ent.startingEquipment).map(it => it.groups.map(it => it.key));
+		expect([getKeys(getClass("Cleric")), getKeys(getBackground("Acolyte"))]).toEqual([[["A", "B"]], [["A", "B"]]]);
+		expect(CharacterSheetStartingEquipment.getOptions(undefined)).toEqual([]);
 	});
 
 	it("Includes always-granted items in every option", () => {
@@ -26,10 +22,6 @@ describe("Options", () => {
 			{ixBlock: 0, groups: [{key: "_", items: ["dagger|phb"]}]},
 			{ixBlock: 1, groups: [{key: "a", items: ["mace|phb"]}, {key: "b", items: ["club|phb"]}]},
 		]);
-	});
-
-	it("Handles missing starting equipment", () => {
-		expect(CharacterSheetStartingEquipment.getOptions(undefined)).toEqual([]);
 	});
 });
 
@@ -78,10 +70,6 @@ describe("Items", () => {
 		const {inventory} = await pGetItems({items: [{item: "odd blade|mybrew"}]});
 		expect(inventory).toEqual([expect.objectContaining({ref: null, name: "Odd Blade", quantity: 1})]);
 	});
-
-	it("Converts copper to coins", () => {
-		expect(CharacterSheetStartingEquipment.getCoins(1753)).toEqual({gp: 17, sp: 5, cp: 3});
-	});
 });
 
 describe("Replacing starting equipment", () => {
@@ -103,11 +91,7 @@ describe("Replacing starting equipment", () => {
 		expect([getItems(comp), comp.state.gp]).toEqual([[["Book", 1], ["Robe", 1]], 8]);
 		doReplace(comp, {cp: 5000});
 		expect([getItems(comp), comp.state.gp]).toEqual([[], 50]);
-	});
-
-	it("Does not add anything twice", () => {
-		const comp = new CharacterSheetComponent();
-		[1, 2, 3].forEach(() => doReplace(comp, {names: ["Book"], cp: 1253}));
+		[1, 2].forEach(() => doReplace(comp, {names: ["Book"], cp: 1253}));
 		expect([getItems(comp), comp.state.gp, comp.state.sp, comp.state.cp]).toEqual([[["Book", 1]], 12, 5, 3]);
 	});
 

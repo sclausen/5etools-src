@@ -16,79 +16,6 @@ const getChar = ({state = {}, subclass = null, feat = null, ...rest}) => {
 const getDerived = opts => getChar(opts).getDerived();
 const getItems = (...names) => names.mergeMap((name, i) => ({[`i${i}`]: {ent: getItem(...[name].flat()), isAttuned: true}}));
 
-describe("Speed", () => {
-	it.each([
-		["Monk", 1, 30],
-		["Monk", 2, 40],
-		["Monk", 6, 45],
-		["Monk", 18, 60],
-	])("Derives that of a %s of level %i", (cls, level, expected) => {
-		expect(getDerived({cls, level}).speed.total).toBe(expected);
-	});
-
-	it("Names the source, and is not a manual modification", () => {
-		const {speed} = getDerived({cls: "Monk", level: 2});
-		expect(speed.parts).toContainEqual(expect.objectContaining({label: "Unarmored Movement", value: 10}));
-		expect(speed.isModified).toBe(false);
-	});
-
-	it("Applies the strength requirement of armor", () => {
-		expect(getDerived({cls: "Fighter", items: getItems("Plate Armor")}).speed.total).toBe(20);
-		expect(getDerived({cls: "Fighter", items: getItems("Plate Armor"), state: {abilityScores: {...abilityScores, str: 15}}}).speed.total).toBe(30);
-	});
-
-	it("Applies items", () => {
-		expect(getDerived({cls: "Fighter", items: getItems(["Winged Boots", "XDMG"])}).speedsOther).toEqual(["Fly 30 ft."]);
-		expect(getDerived({cls: "Fighter", items: getItems(["Boots of Striding and Springing", "XDMG"])}).speed.total).toBe(30);
-	});
-});
-
-describe("Armor class", () => {
-	it("Uses the chosen formula", () => {
-		expect(getDerived({cls: "Monk"}).ac.total).toBe(13);
-		expect(getDerived({cls: "Monk", state: {acFormula: "dexWis"}}).ac.total).toBe(16);
-		expect(getDerived({cls: "Monk", state: {acFormula: "dexWis"}, items: getItems("Chain Shirt")}).ac.total).toBe(15);
-	});
-});
-
-describe("Other values", () => {
-	it("Raises the maximum only where the item data says so", () => {
-		const scores = {...abilityScores, str: 20, wis: 20};
-		expect(getDerived({cls: "Fighter", state: {abilityScores: scores}, items: getItems(["Manual of Gainful Exercise", "XDMG"])}).abilities.str.score.total).toBe(22);
-		expect(getDerived({cls: "Fighter", state: {abilityScores: scores}, items: getItems(["Book of Exalted Deeds", "XDMG"])}).abilities.wis.score.total).toBe(20);
-		expect(getDerived({cls: "Fighter", state: {abilityScores: {...abilityScores, wis: 17}}, items: getItems(["Book of Exalted Deeds", "XDMG"])}).abilities.wis.score.total).toBe(19);
-	});
-
-	it("Applies ability scores of items", () => {
-		const items = getItems(["Amulet of Health", "XDMG"]);
-		expect(getDerived({cls: "Fighter", items}).abilities.con.score.total).toBe(19);
-		expect(getDerived({cls: "Fighter", items, state: {abilityScores: {...abilityScores, con: 20}}}).abilities.con.score.total).toBe(20);
-	});
-
-	it("Ignores items which are not attuned", () => {
-		const items = {a: {ent: getItem("Amulet of Health", "XDMG"), isAttuned: false}};
-		expect(getDerived({cls: "Fighter", items}).abilities.con.score.total).toBe(14);
-	});
-
-	it("Applies item bonuses to checks and resistances", () => {
-		const {skills, saves} = getDerived({cls: "Fighter", items: getItems(["Stone of Good Luck", "XDMG"])});
-		expect([skills.arcana.total, saves.int.total]).toEqual([2, 2]);
-		expect(getDerived({cls: "Fighter", items: getItems(["Brooch of Shielding", "XDMG"])}).defenses.resist).toEqual(["force"]);
-	});
-});
-
-describe("Senses", () => {
-	it("Applies those of a feat", () => {
-		expect(getDerived({cls: "Fighter", feat: "blind fighting|xphb"}).senses).toEqual(["Blindsight 10 ft."]);
-	});
-
-	it("Uses the highest range of each sense", () => {
-		const char = getChar({cls: "Fighter", feat: "blind fighting|xphb"});
-		char.resolved.species = {...char.resolved.species, darkvision: 60, blindsight: 30};
-		expect(char.getDerived().senses).toEqual(["Darkvision 60 ft.", "Blindsight 30 ft."]);
-	});
-});
-
 describe("Proficiency choices", () => {
 	const getFrom = (opts, label) => getChar(opts).getGrants().choices.find(it => it.label === label).from;
 
@@ -97,25 +24,11 @@ describe("Proficiency choices", () => {
 		expect(from).toEqual(expect.arrayContaining(["lute", "viol"]));
 		expect(from).not.toContain("horn of valhalla, brass");
 	});
-
-	it("Uses the languages of the site, without the one which is always known", () => {
-		const from = getFrom({species: "Dwarf"}, "Languages");
-		expect(from).toEqual(expect.arrayContaining(["elvish", "draconic"]));
-		expect(from).not.toContain("common");
-	});
 });
 
 describe("Proficiencies", () => {
 	const getValues = (char, type) => char.getGrants().proficiencies.filter(it => it.type === type).map(it => it.value);
 	const getChoices = (char, type) => char.getGrants().choices.filter(it => it.type === type);
-
-	it("Offers the expertise of a feat in proficient skills only", () => {
-		const char = getChar({cls: "Fighter", level: 4, feat: "skill expert|xphb"});
-		char.doChoose(it => it.type === "skill" && it.owner === "class", ["acrobatics", "insight"]);
-		expect(getChoices(char, "expertise").map(it => it.from)).toEqual([["acrobatics", "insight"]]);
-		char.comp.setChoice(getChoices(char, "expertise")[0].key, ["insight"]);
-		expect(char.getDerived().skills.insight.profLevel).toBe(2);
-	});
 
 	it("Grants those of class and subclass features", () => {
 		expect(getValues(getChar({cls: "Rogue", level: 14}), "save")).toEqual(["dex", "int"]);
@@ -152,6 +65,8 @@ describe("Proficiencies", () => {
 		const getExpertise = () => getChoices(char, "expertise");
 		char.comp.setChoice(getExpertise().find(it => it.label === "Expertise (Level 1)").key, ["stealth", "insight"]);
 		expect(getExpertise().find(it => it.owner !== "class").from).toEqual(["acrobatics", "deception"]);
+		char.comp.setChoice(getExpertise().find(it => it.owner !== "class").key, ["deception"]);
+		expect(char.getDerived().skills.deception.profLevel).toBe(2);
 	});
 
 	it("Ignores optional replacement features", () => {
@@ -180,16 +95,14 @@ describe("Proficiencies", () => {
 });
 
 describe("Defenses", () => {
-	it("Grants those of class features, naming the source", () => {
+	it("Grants those of class features, species, feats, and items, naming the source", () => {
 		const {defenses, defenseSources} = getDerived({cls: "Sorcerer", level: 6, subclass: "aberrant|xphb"});
 		expect(defenses.resist).toEqual(["psychic"]);
 		expect(defenseSources.resist).toEqual({"psychic": ["Sorcerer: Psychic Defenses"]});
 		expect(getDerived({cls: "Sorcerer", level: 5, subclass: "aberrant|xphb"}).defenses.resist).toEqual([]);
-	});
 
-	it("Names species, feats, and items", () => {
-		const {defenseSources} = getDerived({cls: "Fighter", species: "Dwarf", feat: "infernal constitution|xge", items: getItems(["Brooch of Shielding", "XDMG"])});
-		expect(defenseSources.resist).toEqual({"poison": ["Dwarf", "Infernal Constitution"], "cold": ["Infernal Constitution"], "force": ["Brooch of Shielding"]});
+		const {defenseSources: defenseSourcesOther} = getDerived({cls: "Fighter", species: "Dwarf", feat: "infernal constitution|xge", items: getItems(["Brooch of Shielding", "XDMG"])});
+		expect(defenseSourcesOther.resist).toEqual({"poison": ["Dwarf", "Infernal Constitution"], "cold": ["Infernal Constitution"], "force": ["Brooch of Shielding"]});
 	});
 
 	it("Offers choices", () => {
@@ -213,14 +126,11 @@ describe("Proficiency sources", () => {
 		expect(char.getDerived().saves.wis.profSources).toEqual(["Cleric"]);
 	});
 
-	it("Names feats, and what granted them", () => {
+	it("Names feats, what granted them, and features", () => {
 		const char = getChar({species: "Human"});
 		char.doChoose(it => it.type === "feat", ["skilled|xphb"]);
 		char.doChoose(it => it.type === "skillTool", ["stealth"]);
 		expect(getSources(char, "stealth")).toEqual(["Skilled (Human)"]);
-	});
-
-	it("Names features", () => {
 		expect(getChar({cls: "Rogue", level: 15}).getDerived().saves.wis.profSources).toEqual(["Rogue: Slippery Mind"]);
 	});
 

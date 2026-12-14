@@ -44,15 +44,9 @@ describe("Background increases", () => {
 describe("Open choices", () => {
 	const complete = Parser.ABIL_ABVS.mergeMap((ab, i) => ({[`array_${ab}_abilSelectedScoreIx`]: i}));
 
-	it("Is open if nothing was chosen", () => {
+	it("Is open if nothing was chosen, a score or the background increase is not assigned", () => {
 		expect(CharacterSheetStatgen.isComplete({saved: null, background})).toBe(false);
-	});
-
-	it("Is open if a score is not assigned", () => {
 		expect(CharacterSheetStatgen.isComplete({saved: getSaved("array", {...complete, array_cha_abilSelectedScoreIx: null}), background})).toBe(false);
-	});
-
-	it("Is open if the background increase is not assigned", () => {
 		expect(CharacterSheetStatgen.isComplete({saved: getSaved("array", {...complete, common_ixAbilityScoreSetBackground: 1}), background})).toBe(false);
 	});
 
