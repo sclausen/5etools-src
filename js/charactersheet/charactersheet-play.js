@@ -94,13 +94,29 @@ export class CharacterSheetPlay {
 			.map(({id, entity}) => ({id, entity: recharges.includes(entity.recharge) ? {...entity, spent: 0} : entity}));
 	}
 
-	static getShortRest ({state, grants}) {
+	static _getClassResourcesAfterShortRest ({state, derived}) {
+		const keyToAmount = derived.resources.mergeMap(({key, rechargeShort}) => ({[key]: rechargeShort === "all" ? Infinity : rechargeShort || 0}));
+		return Object.fromEntries(
+			Object.entries(state.classResourcesSpent)
+				.map(([key, spent]) => [key, Math.max(0, spent - (keyToAmount[key] || 0))])
+				.filter(([, spent]) => spent),
+		);
+	}
+
+	static getRechargeDisplay ({rechargeShort, isRechargeLong}) {
+		if (rechargeShort === "all") return "Short Rest";
+		if (rechargeShort) return `Long Rest, ${rechargeShort} per Short Rest`;
+		return isRechargeLong ? "Long Rest" : null;
+	}
+
+	static getShortRest ({state, grants, derived}) {
 		const keysRecharged = grants.spells
 			.filter(({freeCasts}) => freeCasts?.recharge === RECHARGE__REST_SHORT)
 			.map(it => this.getSpellKey(it));
 
 		return {
 			resources: this._getResourcesRecharged({state, recharges: [RECHARGE__REST_SHORT]}),
+			classResourcesSpent: this._getClassResourcesAfterShortRest({state, derived}),
 			pactSlotsSpent: 0,
 			freeCastsSpent: Object.fromEntries(
 				Object.entries(state.freeCastsSpent)

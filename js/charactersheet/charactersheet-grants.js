@@ -88,6 +88,7 @@ class _CharacterSheetGrantsResolver {
 		this._size = null;
 		this._abilityIncreases = [];
 		this._idToEffect = {};
+		this._idToResource = {};
 		this._varsEffects = {};
 		this._fnsExpertise = [];
 		this._featureName = null;
@@ -112,6 +113,7 @@ class _CharacterSheetGrantsResolver {
 			abilityIncreases: this._abilityIncreases,
 			effects: Object.values(this._idToEffect),
 			varsEffects: this._varsEffects,
+			resources: Object.values(this._idToResource),
 			originToName: this._getOriginToName(),
 			proficiencies: this._proficiencies,
 			feats: this._feats,
@@ -127,8 +129,15 @@ class _CharacterSheetGrantsResolver {
 
 	/* -------------------------------------------- */
 
-	_doApplyEffects (key) {
-		(this._fnGetFoundryData(key)?.effects || []).forEach(effect => this._idToEffect[effect.id] = effect);
+	_doApplyEffects (key, {classMeta = null} = {}) {
+		const data = this._fnGetFoundryData(key);
+		(data?.effects || []).forEach(effect => this._idToEffect[effect.id] = effect);
+		(data?.resources || []).forEach(resource => this._idToResource[resource.id] = {
+			...resource,
+			classHash: classMeta?.hash ?? null,
+			className: classMeta?.ent?.name ?? null,
+			level: classMeta?.level ?? this._level,
+		});
 	}
 
 	_doApplyScales ({key, level}) {
@@ -682,7 +691,8 @@ class _CharacterSheetGrantsResolver {
 		return isSingles ? [{choose: {from: sets.flatMap(set => Object.keys(set))}}] : sets;
 	}
 
-	_doApplyClass_featureData ({meta: {ent: cls, subclass, level, origin}, keyBase}) {
+	_doApplyClass_featureData ({meta, keyBase}) {
+		const {ent: cls, subclass, level, origin} = meta;
 		this._doApplyScales({key: CharacterSheetUtil.getEntityKey({prop: "class", ent: cls}), level});
 		if (subclass) this._doApplyScales({key: CharacterSheetUtil.getSubclassKey(subclass), level});
 
@@ -694,7 +704,7 @@ class _CharacterSheetGrantsResolver {
 			.filter(feature => feature.level <= level)
 			.forEach(feature => {
 				const key = CharacterSheetUtil.getFeatureKey(feature);
-				this._doApplyEffects(key);
+				if (!feature.consumes) this._doApplyEffects(key, {classMeta: meta});
 				this._doApplyScales({key, level});
 
 				const data = this._fnGetFoundryData(key)?.entryData;

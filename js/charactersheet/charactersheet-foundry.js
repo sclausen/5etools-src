@@ -13,9 +13,10 @@ export class CharacterSheetFoundry {
 			const effects = this.getEffects(entry);
 			const weaponEffects = this.getWeaponEffects(entry);
 			const scales = this.getScales(entry);
-			if (!entry.entryData && !effects.length && !weaponEffects.length && !scales.length) return;
+			const resources = this.getResources(entry);
+			if (!entry.entryData && !effects.length && !weaponEffects.length && !scales.length && !resources.length) return;
 
-			const meta = out[key] ||= {entryData: null, effects: [], scales: []};
+			const meta = out[key] ||= {entryData: null, effects: [], scales: [], resources: []};
 			meta.entryData ||= entry.entryData || null;
 			meta.scales.push(...scales);
 
@@ -26,6 +27,7 @@ export class CharacterSheetFoundry {
 				...effects.map(({ix, changes}) => ({id: `${id}:${ix}`, source, changes})),
 				...weaponEffects.length ? [{id: `${id}:weapon`, source, changes: [], weaponEffects}] : [],
 			);
+			meta.resources.push(...resources.map(resource => ({id: `${id}:resource:${resource.name.toLowerCase()}`, source, ...resource})));
 		};
 
 		dataClass.class.forEach(entry => add({key: CharacterSheetUtil.getEntityKey({prop: "class", ent: entry}), entry}));
@@ -111,6 +113,42 @@ export class CharacterSheetFoundry {
 					formulaDamage: changes.find(it => it.key === "system.damage.base.custom.formula")?.value.replace(/\s*\+\s*@mod\b/, "") ?? null,
 				}))
 				.filter(({isFinesse, formulaDamage}) => isFinesse || formulaDamage));
+	}
+
+	/* -------------------------------------------- */
+
+	static _getFormulaNormalized (formula) {
+		return `${formula}`.replace(/<\$level\$>/g, "@level").replace(/\bPB\b/g, "@prof");
+	}
+
+	static _getRecharge (recoveries) {
+		const recoveryShort = recoveries.find(it => it.period === "sr");
+		return {
+			rechargeShort: recoveryShort?.type === "recoverAll" ? "all" : recoveryShort?.type === "formula" ? Number(recoveryShort.formula) || null : null,
+			isRechargeLong: recoveries.some(it => it.period === "lr" && it.type === "recoverAll"),
+		};
+	}
+
+	static getResources ({name, system, entryData, isIgnored}) {
+		if (isIgnored) return [];
+
+		const recoveries = system?.["uses.recovery"] || [];
+		const isTracker = system?.["uses.spent"] != null || recoveries.some(it => it.type === "loseAll");
+
+		return [
+			...system?.["uses.max"] && !isTracker
+				? [{name, formulaMax: this._getFormulaNormalized(system["uses.max"]), dice: null, ...this._getRecharge(recoveries)}]
+				: [],
+			...(entryData?.resources || [])
+				.filter(it => it.name && it.count)
+				.map(({name, count, faces, recharge}) => ({
+					name,
+					formulaMax: this._getFormulaNormalized(count),
+					dice: faces ? `d${this._getFormulaNormalized(faces)}` : null,
+					rechargeShort: recharge === "restShort" ? "all" : null,
+					isRechargeLong: ["restShort", "restLong"].includes(recharge),
+				})),
+		];
 	}
 
 	/* -------------------------------------------- */

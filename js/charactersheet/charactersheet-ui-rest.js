@@ -90,6 +90,9 @@ class _CharacterSheetUiShortRestModal extends _CharacterSheetUiRestModal {
 
 		const items = [
 			derived.pactSlots ? "Pact Magic slots" : null,
+			...derived.resources
+				.filter(({rechargeShort}) => rechargeShort)
+				.map(({name, rechargeShort}) => rechargeShort === "all" ? name : `${rechargeShort} use of ${name}`),
 			...state.resources
 				.filter(({entity}) => entity.recharge === RECHARGE__REST_SHORT)
 				.map(({entity}) => entity.name),

@@ -173,6 +173,17 @@ describe("CharacterSheetPlay hit dice", () => {
 	});
 });
 
+describe("CharacterSheetPlay recharge", () => {
+	it.each([
+		[{rechargeShort: "all", isRechargeLong: true}, "Short Rest"],
+		[{rechargeShort: 1, isRechargeLong: true}, "Long Rest, 1 per Short Rest"],
+		[{rechargeShort: null, isRechargeLong: true}, "Long Rest"],
+		[{rechargeShort: null, isRechargeLong: false}, null],
+	])("Displays %j as %p", (meta, expected) => {
+		expect(CharacterSheetPlay.getRechargeDisplay(meta)).toBe(expected);
+	});
+});
+
 describe("CharacterSheetPlay rests", () => {
 	const resources = [
 		getResource({id: "short", recharge: "restShort"}),
@@ -187,8 +198,16 @@ describe("CharacterSheetPlay rests", () => {
 		],
 	};
 
-	it("Recharges class resources on a long rest", () => {
-		const state = getState({classResourcesSpent: {a: 3}});
+	it("Recharges class resources", () => {
+		const derived = {...getDerived(),
+			resources: [
+				{key: "a", rechargeShort: "all"},
+				{key: "b", rechargeShort: 1},
+				{key: "c", rechargeShort: 1},
+				{key: "d", rechargeShort: null},
+			]};
+		const state = getState({classResourcesSpent: {a: 3, b: 3, c: 1, d: 2}});
+		expect(CharacterSheetPlay.getShortRest({state, grants, derived}).classResourcesSpent).toEqual({b: 2, d: 2});
 		expect(CharacterSheetPlay.getLongRest({state}).classResourcesSpent).toEqual({});
 	});
 
@@ -199,8 +218,8 @@ describe("CharacterSheetPlay rests", () => {
 			slotsSpent: {1: 2},
 			freeCastsSpent: {"species:a|xphb": 1, "species:b|xphb": 1},
 		});
-		const out = CharacterSheetPlay.getShortRest({state, grants});
-		expect(Object.keys(out).sort()).toEqual(["freeCastsSpent", "pactSlotsSpent", "resources"]);
+		const out = CharacterSheetPlay.getShortRest({state, grants, derived: getDerived()});
+		expect(Object.keys(out).sort()).toEqual(["classResourcesSpent", "freeCastsSpent", "pactSlotsSpent", "resources"]);
 		expect(out.resources.map(it => it.entity.spent)).toEqual([0, 2, 2]);
 		expect(out.pactSlotsSpent).toBe(0);
 		expect(out.freeCastsSpent).toEqual({"species:b|xphb": 1});
@@ -245,7 +264,7 @@ describe("CharacterSheetPlay rests", () => {
 	it("Does not mutate the state", () => {
 		const state = getState({resources});
 		const before = MiscUtil.copyFast(state);
-		CharacterSheetPlay.getShortRest({state, grants});
+		CharacterSheetPlay.getShortRest({state, grants, derived: getDerived()});
 		CharacterSheetPlay.getLongRest({state});
 		expect(state).toEqual(before);
 	});

@@ -79,6 +79,21 @@ describe("Effects on weapons", () => {
 	});
 });
 
+describe("Resources", () => {
+	it.each([
+		[{system: {"uses.max": "@prof", "uses.recovery": [{period: "lr", type: "recoverAll"}]}}, [{name: "A", formulaMax: "@prof", dice: null, rechargeShort: null, isRechargeLong: true}]],
+		[{system: {"uses.max": "2", "uses.recovery": [{period: "lr", type: "recoverAll"}, {period: "sr", type: "formula", formula: "1"}]}}, [{name: "A", formulaMax: "2", dice: null, rechargeShort: 1, isRechargeLong: true}]],
+		[{system: {"uses.max": "1", "uses.recovery": [{period: "sr", type: "recoverAll"}]}}, [{name: "A", formulaMax: "1", dice: null, rechargeShort: "all", isRechargeLong: false}]],
+		[{system: {"uses.max": "@scale.a.b"}}, [{name: "A", formulaMax: "@scale.a.b", dice: null, rechargeShort: null, isRechargeLong: false}]],
+		[{entryData: {resources: [{name: "B", type: "dicePool", recharge: "restShort", count: "floor(<$level$> / 2) + PB", faces: "8"}]}}, [{name: "B", formulaMax: "floor(@level / 2) + @prof", dice: "d8", rechargeShort: "all", isRechargeLong: true}]],
+		[{system: {"uses.max": "20", "uses.spent": 20, "uses.recovery": [{period: "lr", type: "loseAll"}]}}, []],
+		[{system: {"uses.max": "1", "uses.recovery": [{period: "lr", type: "loseAll"}]}}, []],
+		[{isIgnored: true, system: {"uses.max": "1"}}, []],
+	])("Reads %j", (entry, expected) => {
+		expect(CharacterSheetFoundry.getResources({name: "A", ...entry})).toEqual(expected);
+	});
+});
+
 describe("Formulas", () => {
 	const vars = {"abilities.wis.mod": -1, "prof": 3, "details.level": 5};
 

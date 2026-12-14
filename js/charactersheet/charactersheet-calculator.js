@@ -290,7 +290,7 @@ class _CharacterSheetCalculatorRun {
 			senses: this._getSenses(),
 			weapons: this._getWeapons(),
 			unarmedStrike: this._getUnarmedStrike(),
-			resources: CharacterSheetClassResources.getResources({classes: this._grants.classes, state: this._state}),
+			resources: CharacterSheetClassResources.getResources({classes: this._grants.classes, state: this._state, defs: this._grants.resources, vars: this._varsEffects}),
 			...this._getSpellcastingMeta(),
 			weight: this._getWeight(),
 			attunement: {

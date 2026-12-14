@@ -427,30 +427,46 @@ describe("Unarmed strikes", () => {
 });
 
 describe("Class resources", () => {
-	const getResources = opts => getCharacter(opts).getDerived().resources.map(it => [it.name, it.max]);
+	const getMetas = derived => derived.resources.map(it => [it.name, it.max, it.rechargeShort, it.isRechargeLong]);
+	const getResources = opts => getMetas(getCharacter(opts).getDerived());
 
 	it.each([
 		["Monk", 1, []],
-		["Monk", 5, [["Focus Points", 5]]],
-		["Barbarian", 3, [["Rages", 3]]],
-		["Sorcerer", 4, [["Sorcery Points", 4]]],
-		["Cleric", 2, [["Channel Divinity", 2]]],
-		["Druid", 2, [["Wild Shape", 2]]],
-		["Paladin", 3, [["Channel Divinity", 2]]],
-		["Fighter", 17, []],
+		["Monk", 5, [["Focus Points", 5, "all", true]]],
+		["Barbarian", 3, [["Rages", 3, null, false], ["Totems", 1, null, true]]],
+		["Sorcerer", 4, [["Sorcery Points", 4, null, false]]],
+		["Cleric", 2, [["Channel Divinity", 2, 1, true]]],
+		["Druid", 2, [["Wild Shape", 2, 1, true]]],
+		["Paladin", 3, [["Channel Divinity", 2, 1, true], ["Lay on Hands", 15, null, false]]],
+		["Fighter", 17, [["Second Wind", 4, null, false], ["Action Surge", 2, null, false], ["Indomitable", 3, null, false]]],
+		["Ranger", 1, [["Favored Enemy", 2, null, true]]],
+		["Bard", 5, []],
 		["Wizard", 5, []],
-	])("Derives those of a %s of level %i which features consume", (cls, level, expected) => {
+	])("Derives those of a %s of level %i", (cls, level, expected) => {
 		expect(getResources({cls, level})).toEqual(expected);
 	});
 
-	it("Derives those of a subclass", () => {
-		const char = getCharacter({cls: "Fighter", level: 5});
-		char.doChoose(it => it.type === "subclass", ["psi warrior|xphb"]);
-		expect(char.getDerived().resources.map(it => [it.name, it.max])).toEqual([["Psionic Energy Die", 6]]);
+	it("Derives pools of a subclass, without the features which spend them", () => {
+		const psiWarrior = getCharacter({cls: "Fighter", level: 5});
+		psiWarrior.doChoose(it => it.type === "subclass", ["psi warrior|xphb"]);
+		expect(getMetas(psiWarrior.getDerived()).filter(([name]) => !["Second Wind", "Action Surge"].includes(name))).toEqual([["Psionic Energy Die", 6, null, true]]);
+
+		const battleMaster = getCharacter({cls: "Fighter", level: 7});
+		battleMaster.doChoose(it => it.type === "subclass", ["battle master|xphb"]);
+		expect(battleMaster.getDerived().resources.find(it => it.name.startsWith("Superiority"))).toMatchObject({name: "Superiority Die (d8)", max: 5, rechargeShort: "all"});
+	});
+
+	it("Derives those of feats and species, naming the source", () => {
+		const char = getCharacter({cls: "Fighter", level: 5, species: "Dragonborn (Black)"});
+		const breath = char.getDerived().resources.find(it => it.name === "Breath Weapon");
+		expect(breath).toMatchObject({max: 3, className: null, source: {name: "Breath Weapon"}});
+		expect(breath.source.ref.page).toBe("races.html");
 	});
 
 	it("Uses the level of each class, and tracks uses", () => {
 		const [focus] = getCharacter({levels: ["Monk", "Monk", "Wizard"], state: {classResourcesSpent: {"monk_xphb:Focus Points": 9}}}).getDerived().resources;
 		expect(focus).toMatchObject({key: "monk_xphb:Focus Points", max: 2, spent: 2});
+		const [layOnHands] = getCharacter({levels: ["Paladin", "Paladin", "Fighter"]}).getDerived().resources.filter(it => it.name === "Lay on Hands");
+		expect(layOnHands.max).toBe(10);
 	});
 });

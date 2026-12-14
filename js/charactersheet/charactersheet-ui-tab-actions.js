@@ -215,14 +215,16 @@ export class CharacterSheetUiTabActions extends CharacterSheetUiModuleBase {
 	_update_resources ({state, derived}) {
 		this._dispResources.vee.empty();
 
-		const isMultiple = derived.resources.map(it => it.className).unique().length > 1;
+		const isMultiple = derived.resources.map(it => it.className).filter(Boolean).unique().length > 1;
 
 		const rows = [
 			...derived.resources
-				.map(({key, name, className, max, spent}) => this._getRowResource({
-					name: isMultiple ? `${name} (${className})` : name,
+				.map(({key, name, className, source, max, spent, rechargeShort, isRechargeLong}) => this._getRowResource({
+					name: isMultiple && className ? `${name} (${className})` : name,
+					source,
 					max,
 					spent,
+					recharge: CharacterSheetPlay.getRechargeDisplay({rechargeShort, isRechargeLong}),
 					fnSet: value => this._comp.setObjectValue("classResourcesSpent", key, value || null),
 				})),
 			...state.resources
@@ -240,9 +242,9 @@ export class CharacterSheetUiTabActions extends CharacterSheetUiModuleBase {
 		rows.forEach(row => row.vee.appendTo(this._dispResources));
 	}
 
-	_getRowResource ({name, max, spent, recharge = null, fnSet, fnDelete = null}) {
+	_getRowResource ({name, source = null, max, spent, recharge = null, fnSet, fnDelete = null}) {
 		return CharacterSheetUiUtil.getRow({
-			name: name.qq(),
+			name: source ? CharacterSheetUiUtil.getLinkModifierSource({...source, name}) : name.qq(),
 			title: recharge,
 			value: veT`<div class="ve-flex-v-center">
 				${this._getEleUses({name, max, spent, fnSet})}
