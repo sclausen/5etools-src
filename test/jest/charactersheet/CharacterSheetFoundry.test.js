@@ -20,6 +20,10 @@ describe("Lasting effects", () => {
 	const getChanges = entry => CharacterSheetFoundry.getEffects({name: "A", ...entry}).map(it => it.changes.map(({key, value}) => [key, value]));
 	const changes = [{key: "system.attributes.ac.bonus", mode: "ADD", value: 1}];
 
+	it("Keeps those of a passive activity", () => {
+		expect(getChanges({activities: [{type: "utility", activation: {type: ""}, effects: [{foundryId: "x"}]}], effects: [{foundryId: "x", transfer: true, changes}]})).toHaveLength(1);
+	});
+
 	it("Keeps those which always apply", () => {
 		expect(getChanges({effects: [{transfer: true, changes}]})).toEqual([[["system.attributes.ac.bonus", "1"]]]);
 		expect(getChanges({effects: [{transfer: true, duration: {units: "seconds"}, changes}]})).toHaveLength(1);
@@ -32,7 +36,8 @@ describe("Lasting effects", () => {
 		["with a duration", {effects: [{transfer: true, duration: {seconds: 60}, changes}]}],
 		["which end on a turn", {effects: [{transfer: true, duration: {units: "seconds", expiry: "turnEnd"}, changes}]}],
 		["with a status", {effects: [{transfer: true, statuses: ["dodging"], changes}]}],
-		["of an activity", {activities: [{effects: [{foundryId: "x"}]}], effects: [{foundryId: "x", transfer: true, changes}]}],
+		["of an activity", {activities: [{type: "utility", activation: {type: "action"}, effects: [{foundryId: "x"}]}], effects: [{foundryId: "x", transfer: true, changes}]}],
+		["of an enchantment", {activities: [{type: "enchant", activation: {type: ""}, effects: [{foundryId: "x"}]}], effects: [{foundryId: "x", transfer: true, changes}]}],
 		["tied to an activity", {activities: [{effects: [{foundryId: "y", riders: {effect: [{foundryId: "x"}]}}]}], effects: [{foundryId: "x", transfer: true, changes}]}],
 		["which are alternatives", {effects: [{transfer: true, changes}, {transfer: true, changes}]}],
 		["of an ignored entry", {isIgnored: true, effects: [{transfer: true, changes}]}],
@@ -181,6 +186,24 @@ describe("Effects on values", () => {
 	it("Grants resistances", () => {
 		const {defenseSources} = getDerived({cls: "Cleric", level: 17, subclass: "war|xphb"});
 		expect(defenseSources.resist).toEqual({bludgeoning: ["Avatar of Battle"], piercing: ["Avatar of Battle"], slashing: ["Avatar of Battle"]});
+	});
+
+	it("Grants resistances of passive auras", () => {
+		expect(getDerived({cls: "Paladin", level: 7, subclass: "ancients|xphb"}).defenses.resist).toEqual(["necrotic", "psychic", "radiant"]);
+	});
+
+	it("Lists the effects which change values, to switch them off", () => {
+		const char = getChar({cls: "Ranger", level: 3, subclass: "gloom stalker|xphb", species: "Dwarf"});
+		const {effects, senses} = char.getDerived();
+		expect(effects.map(it => it.source.name)).toEqual(expect.arrayContaining(["Umbral Sight", "Dread Ambusher", "Dwarven Toughness"]));
+		expect(senses).toEqual(["Darkvision 180 ft."]);
+
+		char.comp.setObjectValue("effectsDisabled", effects.find(it => it.source.name === "Umbral Sight").id, true);
+		const derived = char.getDerived();
+		expect(derived.senses).toEqual(["Darkvision 120 ft."]);
+		expect(derived.effects.find(it => it.source.name === "Umbral Sight").isDisabled).toBe(true);
+
+		expect(getDerived({cls: "Bard", level: 2}).effects.map(it => it.source.name)).not.toContain("Jack of All Trades");
 	});
 
 	it("Can be switched off", () => {

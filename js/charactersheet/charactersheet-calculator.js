@@ -4,7 +4,6 @@ import {
 	DEFENSE_PROPS,
 	KEY__UNARMED_STRIKE,
 	MAX_ABILITY_SCORE,
-	MAX_ABILITY_SCORE__ITEM,
 	MAX_ATTUNED,
 	MAX_LEVEL,
 	MODIFIER_MODE__BONUS,
@@ -150,6 +149,26 @@ class _CharacterSheetCalculatorRun {
 		};
 	}
 
+	static _RES_KEYS_EFFECT = [
+		/^system\.attributes\.movement\.(?:walk|bonus|climb|swim|fly|burrow|speeds\.[a-z]+)$/,
+		/^system\.attributes\.hp\.bonuses\.(?:overall|level)$/,
+		/^system\.attributes\.ac\.(?:bonus|formula)$/,
+		/^system\.attributes\.init\.(?:bonus|roll\.bonus|total)$/,
+		/^system\.attributes\.senses\.(?:ranges\.)?(?:darkvision|blindsight|tremorsense|truesight)$/,
+		/^system\.attributes\.attunement\.max$/,
+		/^system\.bonuses\.abilities\.(?:check|skill|save)$/,
+		/^system\.abilities\.[a-z]{3}\.(?:bonuses\.(?:check|save)|save\.roll\.bonus)$/,
+		/^system\.skills\.[a-z]{3}\.bonuses\.check$/,
+		/^system\.bonuses\.[mr]wak\.attack$/,
+		/^system\.traits\.d[ri]\.value$/,
+	];
+
+	_getEffectsListed () {
+		return this._grants.effects
+			.filter(({changes, weaponEffects}) => weaponEffects || changes.some(({key}) => this.constructor._RES_KEYS_EFFECT.some(re => re.test(key))))
+			.map(({id, source}) => ({id, source, isDisabled: !!this._state.effectsDisabled[id]}));
+	}
+
 	_getPartsEffectCheck (ab, skill = null) {
 		return this._getPartsEffect(
 			"system.bonuses.abilities.check",
@@ -179,17 +198,16 @@ class _CharacterSheetCalculatorRun {
 
 	_getPartsAbilityScoreItems ({ab, fnGetTotal, fnAdd}) {
 		const getParts = fnGetValue => this._itemsActive
-			.map(({ent}) => {
-				const value = fnGetValue(ent.ability || {});
+			.map(({id, ent}) => {
+				const value = fnGetValue(ent.ability || {}, this._grants.itemIdToAbilityMax[id]?.[ab] ?? MAX_ABILITY_SCORE);
 				fnAdd(value);
 				return {label: ent.name, value};
 			})
 			.filter(it => it.value);
 
 		return [
-			...getParts(ability => {
+			...getParts((ability, max) => {
 				const amount = Number(ability[ab]) || 0;
-				const max = amount > 2 ? MAX_ABILITY_SCORE__ITEM : MAX_ABILITY_SCORE;
 				return amount > 0 ? Math.min(amount, Math.max(0, max - fnGetTotal())) : amount;
 			}),
 			...getParts(ability => Math.max(0, (ability.static?.[ab] || 0) - fnGetTotal())),
@@ -287,6 +305,7 @@ class _CharacterSheetCalculatorRun {
 			hitDice: this._getHitDice(),
 			ac: this._getAc(),
 			...this._getDefenseMeta(),
+			effects: this._getEffectsListed(),
 			senses: this._getSenses(),
 			weapons: this._getWeapons(),
 			unarmedStrike: this._getUnarmedStrike(),
@@ -626,7 +645,7 @@ class _CharacterSheetCalculatorRun {
 						isGrouped: true,
 					}),
 					damage: this._getValue({
-						parts: [this._getPartAbility(ability), ...getPartsBonus(["bonusWeapon", "bonusWeaponDamage"]), ...weaponEffectMeta.partsDamage],
+						parts: [this._getPartAbility(ability), ...getPartsBonus(["bonusWeapon", "bonusWeaponDamage"]), ...weaponEffectMeta.partsDamage.filter(it => isDiceReplaced || it.isDisabled)],
 						group: "weaponDamage",
 						key: id,
 						isGrouped: true,

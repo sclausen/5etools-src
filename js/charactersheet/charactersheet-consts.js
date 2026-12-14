@@ -40,7 +40,6 @@ export const KEY__UNARMED_STRIKE = "unarmed";
 
 export const MAX_LEVEL = 20;
 export const MAX_ABILITY_SCORE = 20;
-export const MAX_ABILITY_SCORE__ITEM = 30;
 export const MIN_MULTICLASS_SCORE = 13;
 
 export const SKILL_TO_FOUNDRY = {

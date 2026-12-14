@@ -3,8 +3,8 @@ import {CharacterSheetUtil} from "./charactersheet-util.js";
 
 export class CharacterSheetFoundry {
 	static async pGetLookup () {
-		const [dataClass, dataFeats, dataOptionalfeatures, dataRaces] = await Promise.all(
-			["class/foundry.json", "foundry-feats.json", "foundry-optionalfeatures.json", "foundry-races.json"]
+		const [dataClass, dataFeats, dataOptionalfeatures, dataRaces, dataItems] = await Promise.all(
+			["class/foundry.json", "foundry-feats.json", "foundry-optionalfeatures.json", "foundry-races.json", "foundry-items.json"]
 				.map(path => DataUtil.loadJSON(`${Renderer.get().baseUrl}data/${path}`)),
 		);
 
@@ -42,7 +42,20 @@ export class CharacterSheetFoundry {
 			add({key: CharacterSheetUtil.getEntityKey({prop: "race", ent}), entry, page: UrlUtil.PG_RACES, ent});
 		});
 
+		dataItems.item.forEach(entry => {
+			const abilityMax = this.getAbilityMax(entry);
+			if (Object.keys(abilityMax).length) out[CharacterSheetUtil.getEntityKey({prop: "item", ent: entry})] = {abilityMax};
+		});
+
 		return out;
+	}
+
+	static getAbilityMax ({effects}) {
+		return (effects || [])
+			.flatMap(it => it.changes || [])
+			.map(({key, value}) => [/^system\.abilities\.([a-z]{3})\.max$/.exec(key)?.[1], Number(value)])
+			.filter(([ab, value]) => Parser.ABIL_ABVS.includes(ab) && value)
+			.mergeMap(([ab, value]) => ({[ab]: value}));
 	}
 
 	/* -------------------------------------------- */
@@ -56,6 +69,7 @@ export class CharacterSheetFoundry {
 
 		const idsActivity = new Set(
 			(activities || [])
+				.filter(({type, activation}) => type !== "utility" || activation?.type)
 				.flatMap(activity => activity.effects || [])
 				.flatMap(({foundryId, riders}) => [foundryId, ...(riders?.effect || []).map(it => it.foundryId)])
 				.filter(Boolean),

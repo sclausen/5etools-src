@@ -414,6 +414,12 @@ describe("Unarmed strikes", () => {
 		expect(getUnarmed({cls: "Fighter", state: {abilityScores}, items})).toEqual([4, null, 3]);
 	});
 
+	it("Lists martial arts only where it replaces the die", () => {
+		const items = {a: {ent: getItem("Greatclub")}, b: {ent: getItem("Club")}};
+		const {weapons} = getCharacter({cls: "Monk", state: {abilityScores}, items}).getDerived();
+		expect(weapons.map(it => [it.damageDice, it.damage.parts.some(part => part.label === "Martial Arts")])).toEqual([["1d8", false], ["1d6", true]]);
+	});
+
 	it("Applies martial arts to monk weapons only", () => {
 		const items = {a: {ent: getItem("Dagger")}, b: {ent: getItem("Mace")}, c: {ent: getItem("Longsword")}, d: {ent: getItem("Spear")}};
 		const {weapons} = getCharacter({cls: "Monk", level: 5, state: {abilityScores}, items}).getDerived();
@@ -433,13 +439,14 @@ describe("Class resources", () => {
 	it.each([
 		["Monk", 1, []],
 		["Monk", 5, [["Focus Points", 5, "all", true]]],
-		["Barbarian", 3, [["Rages", 3, null, false], ["Totems", 1, null, true]]],
+		["Barbarian", 3, [["Rages", 3, null, false]]],
 		["Sorcerer", 4, [["Sorcery Points", 4, null, false]]],
 		["Cleric", 2, [["Channel Divinity", 2, 1, true]]],
 		["Druid", 2, [["Wild Shape", 2, 1, true]]],
 		["Paladin", 3, [["Channel Divinity", 2, 1, true], ["Lay on Hands", 15, null, false]]],
 		["Fighter", 17, [["Second Wind", 4, null, false], ["Action Surge", 2, null, false], ["Indomitable", 3, null, false]]],
 		["Ranger", 1, [["Favored Enemy", 2, null, true]]],
+		["Ranger", 6, [["Favored Enemy", 3, null, true]]],
 		["Bard", 5, []],
 		["Wizard", 5, []],
 	])("Derives those of a %s of level %i", (cls, level, expected) => {
@@ -449,7 +456,7 @@ describe("Class resources", () => {
 	it("Derives pools of a subclass, without the features which spend them", () => {
 		const psiWarrior = getCharacter({cls: "Fighter", level: 5});
 		psiWarrior.doChoose(it => it.type === "subclass", ["psi warrior|xphb"]);
-		expect(getMetas(psiWarrior.getDerived()).filter(([name]) => !["Second Wind", "Action Surge"].includes(name))).toEqual([["Psionic Energy Die", 6, null, true]]);
+		expect(getMetas(psiWarrior.getDerived()).filter(([name]) => !["Second Wind", "Action Surge"].includes(name))).toEqual([["Psionic Energy Die (d8)", 6, null, true]]);
 
 		const battleMaster = getCharacter({cls: "Fighter", level: 7});
 		battleMaster.doChoose(it => it.type === "subclass", ["battle master|xphb"]);

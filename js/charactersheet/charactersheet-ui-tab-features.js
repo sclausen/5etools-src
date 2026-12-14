@@ -37,10 +37,11 @@ export class CharacterSheetUiTabFeatures extends CharacterSheetUiModuleBase {
 	/* -------------------------------------------- */
 
 	update (ctx) {
-		const {state, grants} = ctx;
+		const {state, grants, derived} = ctx;
 		this._doIfChanged({
 			ident: "features",
 			data: [
+				derived.effects,
 				grants.classes.map(it => [it.hash, it.level, it.subclassName]),
 				state.refSpecies,
 				state.refBackground,
@@ -55,6 +56,11 @@ export class CharacterSheetUiTabFeatures extends CharacterSheetUiModuleBase {
 
 	_update_features (ctx) {
 		this._dispFeatures.vee.empty();
+
+		this._doAddGroup({
+			title: "Applied Automatically",
+			eles: ctx.derived.effects.map(effect => this._getRowEffect(effect)),
+		});
 
 		const {state, resolved, grants} = ctx;
 
@@ -107,6 +113,15 @@ export class CharacterSheetUiTabFeatures extends CharacterSheetUiModuleBase {
 		});
 
 		if (!this._dispFeatures.childNodes.length) CharacterSheetUiUtil.getMuted("None").vee.appendTo(this._dispFeatures);
+	}
+
+	_getRowEffect ({id, source, isDisabled}) {
+		const cb = veT`<input type="checkbox" class="ve-mr-2" aria-label="${`Apply ${source.name}`.qq()}">`
+			.vee.onn("change", () => this._comp.setObjectValue("effectsDisabled", id, cb.checked ? null : true));
+		cb.checked = !isDisabled;
+		return veT`<label class="ve-charsheet__row ve-flex-v-center ve-bb-1p ve-mb-0 ${isDisabled ? "ve-muted" : ""}" title="Applied automatically. Untick if it does not apply.">
+			${cb}${CharacterSheetUiUtil.getLinkModifierSource(source)}
+		</label>`;
 	}
 
 	_doAddGroup ({title, eles}) {

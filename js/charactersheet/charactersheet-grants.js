@@ -114,6 +114,7 @@ class _CharacterSheetGrantsResolver {
 			effects: Object.values(this._idToEffect),
 			varsEffects: this._varsEffects,
 			resources: Object.values(this._idToResource),
+			itemIdToAbilityMax: this._getItemIdToAbilityMax(),
 			originToName: this._getOriginToName(),
 			proficiencies: this._proficiencies,
 			feats: this._feats,
@@ -142,6 +143,13 @@ class _CharacterSheetGrantsResolver {
 
 	_doApplyScales ({key, level}) {
 		Object.assign(this._varsEffects, CharacterSheetFoundry.getScaleVars({scales: this._fnGetFoundryData(key)?.scales || [], level}));
+	}
+
+	_getItemIdToAbilityMax () {
+		return this._state.inventory
+			.map(({id}) => [id, this._resolved.items[id]])
+			.filter(([, ent]) => ent)
+			.mergeMap(([id, ent]) => ({[id]: this._fnGetFoundryData(CharacterSheetUtil.getEntityKey({prop: "item", ent}))?.abilityMax || {}}));
 	}
 
 	_getOriginToName () {
@@ -467,7 +475,9 @@ class _CharacterSheetGrantsResolver {
 
 		this._doApplyEffects(CharacterSheetUtil.getEntityKey({prop: "feat", ent}));
 		this._doApplyAbilityIncreases({ent, origin: key, keyBase: key});
-		this._doApplyEntityProficiencies({ent, origin: key, keyBase: key});
+		const {expertise, ...entOther} = ent;
+		this._doApplyEntityProficiencies({ent: entOther, origin: key, keyBase: key});
+		if (expertise) this._fnsExpertise.push(() => this._doApplyEntityProficiencies({ent: {expertise}, origin: key, keyBase: key}));
 		this._doApplyDefenses({ent, origin: key, keyBase: key});
 		this._doApplySpells({ent, origin: key, keyBase: key});
 		this._doApplyProgressionOptionalfeatures({progressions: ent.optionalfeatureProgression, origin: key, keyBase: key});
@@ -680,6 +690,7 @@ class _CharacterSheetGrantsResolver {
 		if (obj instanceof Array) return obj.flatMap(it => this._getFeaturesNested(it));
 		if (obj == null || typeof obj !== "object") return [];
 		if (obj.type === "options" && obj.count != null) return [];
+		if (obj.isClassFeatureVariant) return [];
 		return [
 			...CharacterSheetUtil.isFeature(obj) ? [obj] : [],
 			...Object.values(obj).flatMap(it => this._getFeaturesNested(it)),

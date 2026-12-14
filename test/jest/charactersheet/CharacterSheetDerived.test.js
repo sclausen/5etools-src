@@ -52,6 +52,13 @@ describe("Armor class", () => {
 });
 
 describe("Other values", () => {
+	it("Raises the maximum only where the item data says so", () => {
+		const scores = {...abilityScores, str: 20, wis: 20};
+		expect(getDerived({cls: "Fighter", state: {abilityScores: scores}, items: getItems(["Manual of Gainful Exercise", "XDMG"])}).abilities.str.score.total).toBe(22);
+		expect(getDerived({cls: "Fighter", state: {abilityScores: scores}, items: getItems(["Book of Exalted Deeds", "XDMG"])}).abilities.wis.score.total).toBe(20);
+		expect(getDerived({cls: "Fighter", state: {abilityScores: {...abilityScores, wis: 17}}, items: getItems(["Book of Exalted Deeds", "XDMG"])}).abilities.wis.score.total).toBe(19);
+	});
+
 	it("Applies ability scores of items", () => {
 		const items = getItems(["Amulet of Health", "XDMG"]);
 		expect(getDerived({cls: "Fighter", items}).abilities.con.score.total).toBe(19);
@@ -137,6 +144,20 @@ describe("Proficiencies", () => {
 
 	it("Includes skills of the background in expertise", () => {
 		expect(getChoices(getChar({cls: "Rogue", background: "Acolyte"}), "expertise")[0].from).toEqual(["insight", "religion"]);
+	});
+
+	it("Resolves the expertise of feats after that of classes", () => {
+		const char = getChar({cls: "Rogue", level: 4, feat: "skill expert|xphb"});
+		char.doChoose(it => it.type === "skill" && it.owner === "class", ["stealth", "acrobatics", "insight", "deception"]);
+		const getExpertise = () => getChoices(char, "expertise");
+		char.comp.setChoice(getExpertise().find(it => it.label === "Expertise (Level 1)").key, ["stealth", "insight"]);
+		expect(getExpertise().find(it => it.owner !== "class").from).toEqual(["acrobatics", "deception"]);
+	});
+
+	it("Ignores optional replacement features", () => {
+		const grants = getChar({cls: "Barbarian", level: 3}).getGrants();
+		expect(grants.choices.some(it => it.label.startsWith("Primal Knowledge"))).toBe(true);
+		expect(grants.effects.concat(grants.resources).some(it => it.source.name === "Totems")).toBe(false);
 	});
 
 	it("Offers alternatives which are single skills as one choice", () => {

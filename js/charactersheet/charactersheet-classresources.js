@@ -38,6 +38,7 @@ export class CharacterSheetClassResources {
 						className: ent.name,
 						source: null,
 						max,
+						...def?.dice ? {name: this._getNameDice({name, dice: def.dice, def, vars})} : {},
 						rechargeShort: def?.rechargeShort ?? null,
 						isRechargeLong: def?.isRechargeLong ?? false,
 						idDef: def?.id,
@@ -56,15 +57,19 @@ export class CharacterSheetClassResources {
 			.map(it => ({...it, spent: Math.min(it.max, state.classResourcesSpent[it.key] || 0)}));
 	}
 
+	static _getNameDice ({name, dice, def: {level}, vars}) {
+		const faces = dice ? CharacterSheetFoundry.getEvaluated({formula: dice.slice(1), vars: {...vars, level}}) : null;
+		return faces ? `${name} (d${faces})` : name;
+	}
+
 	static _getFromDef ({def: {id, name, source, className, level, formulaMax, dice, rechargeShort, isRechargeLong}, vars}) {
 		const varsDef = {...vars, level};
 		const max = CharacterSheetFoundry.getEvaluated({formula: formulaMax, vars: varsDef});
 		if (!(max > 0)) return null;
 
-		const faces = dice ? CharacterSheetFoundry.getEvaluated({formula: dice.slice(1), vars: varsDef}) : null;
 		return {
 			key: `resource:${id}`,
-			name: faces ? `${name} (d${faces})` : name,
+			name: this._getNameDice({name, dice, def: {level}, vars}),
 			className,
 			source,
 			max,
