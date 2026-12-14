@@ -1,3 +1,4 @@
+import {CharacterSheetFoundry} from "./charactersheet-foundry.js";
 import {CharacterSheetLevels} from "./charactersheet-levels.js";
 import {CharacterSheetUtil} from "./charactersheet-util.js";
 import {SITE_STYLE__CLASSIC, SITE_STYLE__ONE} from "../consts.js";
@@ -5,14 +6,7 @@ import {UtilsEntityBackground} from "../utils/utils-entity-background.js";
 import {UtilsEntityRace} from "../utils/utils-entity-race.js";
 
 export class CharacterSheetDataManager {
-	static UID_TABLE_MULTICLASS_SLOTS = "Spellcasting; Multiclass Spellcaster: Spell Slots per Spell Level|XPHB";
-
-	static _TOOL_GROUP_TO_ITM_TYP_ABVS = {
-		"anyArtisansTool": ["AT"],
-		"anyMusicalInstrument": ["INS"],
-		"anyGamingSet": ["GS"],
-		"any": ["AT", "INS", "GS", "T"],
-	};
+	static TABLE_MULTICLASS_SLOTS = {name: "Spellcasting; Multiclass Spellcaster: Spell Slots per Spell Level", source: Parser.SRC_XPHB};
 
 	static _isItemType (item, abv) { return !!item.type && DataUtil.itemType.unpackUid(item.type).abbreviation === abv; }
 
@@ -40,8 +34,8 @@ export class CharacterSheetDataManager {
 		this._items = [];
 
 		this._pageToLookup = {};
+		this._foundryData = {};
 		this._uidToFeat = {};
-		this._toolGroupToNames = {};
 	}
 
 	getClasses () { return this._classes; }
@@ -51,8 +45,8 @@ export class CharacterSheetDataManager {
 	getFeats () { return this._feats; }
 	getItems () { return this._items; }
 
+	getFoundryData (key) { return this._foundryData[key] || null; }
 	getFeatByUid (uid) { return this._uidToFeat[uid.toLowerCase()] || null; }
-	getToolNames (group) { return this._toolGroupToNames[group] || null; }
 
 	getItemsByEquipmentType (equipmentType) {
 		const isMatch = this.constructor._EQUIPMENT_TYPE_TO_FN_MATCH[equipmentType];
@@ -69,14 +63,17 @@ export class CharacterSheetDataManager {
 	/* -------------------------------------------- */
 
 	async pInit () {
-		const [classes, subclasses, backgrounds, species, feats, items] = await Promise.all([
+		const [classes, subclasses, backgrounds, species, feats, items, foundryData] = await Promise.all([
 			this._pLoadAll({page: "class", prop: "class"}),
 			this._pLoadAll({page: "subclass", prop: "subclass"}),
 			this._pLoadAll({page: UrlUtil.PG_BACKGROUNDS, prop: "background"}),
 			this._pLoadAll({page: UrlUtil.PG_RACES, prop: "race"}),
 			this._pLoadAll({page: UrlUtil.PG_FEATS, prop: "feat"}),
 			this._pLoadAll({page: UrlUtil.PG_ITEMS, prop: "item"}),
+			CharacterSheetFoundry.pGetLookup(),
 		]);
+
+		this._foundryData = foundryData;
 
 		this._classes = classes.filter(it => it.edition !== SITE_STYLE__CLASSIC);
 		subclasses.forEach(ent => {
@@ -99,15 +96,6 @@ export class CharacterSheetDataManager {
 		};
 
 		this._uidToFeat = this._feats.mergeMap(ent => ({[`${ent.name}|${ent.source}`.toLowerCase()]: ent}));
-
-		this._toolGroupToNames = Object.entries(this.constructor._TOOL_GROUP_TO_ITM_TYP_ABVS)
-			.mergeMap(([group, abvs]) => ({
-				[group]: this._items
-					.filter(it => it.type && abvs.includes(DataUtil.itemType.unpackUid(it.type).abbreviation))
-					.map(it => it.name.toLowerCase())
-					.unique()
-					.sort(SortUtil.ascSortLower),
-			}));
 	}
 
 	async _pLoadAll ({page, prop}) {
@@ -149,7 +137,8 @@ export class CharacterSheetDataManager {
 	}
 
 	getRefByUid (page, uid) {
-		const [name, source] = CharacterSheetUtil.getNormalizedUid(uid).split("|");
+		const [prop] = UrlUtil.PAGE_TO_PROPS[page];
+		const {name, source} = DataUtil.proxy.unpackUid(prop, uid, prop, {isLower: true});
 		return {
 			page,
 			source: Parser.sourceJsonToJson(source),
@@ -177,7 +166,7 @@ export class CharacterSheetDataManager {
 			pGetCollection("optionalfeatures"),
 			pGetCollection("inventory"),
 			pGetCollection("spells"),
-			classMetas.length > 1 ? this.pGetByUid(UrlUtil.PG_TABLES, this.constructor.UID_TABLE_MULTICLASS_SLOTS) : null,
+			classMetas.length > 1 ? this.pGetByRef(CharacterSheetUtil.getRef({page: UrlUtil.PG_TABLES, ent: this.constructor.TABLE_MULTICLASS_SLOTS})) : null,
 		]);
 
 		const classes = classMetas.mergeMap(({hash}, ix) => ({[hash]: entsClass[ix]}));

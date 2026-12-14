@@ -128,7 +128,7 @@ export class CharacterSheetBuilderStepClass extends _CharacterSheetBuilderStepOr
 			.flatMap(meta => {
 				const features = CharacterSheetUiTabFeatures.getFeatures({meta});
 				return [
-					CharacterSheetUiTabFeatures.getDispExpertise(features),
+					CharacterSheetUiTabFeatures.getDispExpertise({features, dataManager: this._ui.dataManager}),
 					...features.map(feature => CharacterSheetUiUtil.getDispRendered(feature)),
 				];
 			})

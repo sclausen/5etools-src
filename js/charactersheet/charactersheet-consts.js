@@ -24,6 +24,8 @@ export const ORIGIN_PREFIX__SUBCLASS = "subclass:";
 
 export const SOURCE_KEY__CUSTOM = "custom";
 
+export const DEFENSE_PROPS = ["resist", "immune", "vulnerable", "conditionImmune"];
+
 export const PROF_LEVEL__NONE = 0;
 export const PROF_LEVEL__PROFICIENT = 1;
 export const PROF_LEVEL__EXPERTISE = 2;
@@ -40,6 +42,27 @@ export const MAX_LEVEL = 20;
 export const MAX_ABILITY_SCORE = 20;
 export const MAX_ABILITY_SCORE__ITEM = 30;
 export const MIN_MULTICLASS_SCORE = 13;
+
+export const SKILL_TO_FOUNDRY = {
+	"acrobatics": "acr",
+	"animal handling": "ani",
+	"arcana": "arc",
+	"athletics": "ath",
+	"deception": "dec",
+	"history": "his",
+	"insight": "ins",
+	"intimidation": "itm",
+	"investigation": "inv",
+	"medicine": "med",
+	"nature": "nat",
+	"perception": "prc",
+	"performance": "prf",
+	"persuasion": "per",
+	"religion": "rel",
+	"sleight of hand": "slt",
+	"stealth": "ste",
+	"survival": "sur",
+};
 
 export const MAX_ATTUNED = 3;
 export const MAX_EXHAUSTION = 6;

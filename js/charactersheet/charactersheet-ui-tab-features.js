@@ -135,8 +135,21 @@ export class CharacterSheetUiTabFeatures extends CharacterSheetUiModuleBase {
 
 	/* -------------------------------------------- */
 
-	static getDispExpertise (features) {
-		if (!/\bExpertise\b/.test(JSON.stringify(features))) return null;
+	static _isExpertiseManual ({feature, dataManager}) {
+		if (!/\bExpertise\b/.test(JSON.stringify(feature))) return false;
+
+		let isManual = true;
+		MiscUtil.getWalker({isNoModification: true})
+			.walk(feature, {
+				object: obj => {
+					if (CharacterSheetUtil.isFeature(obj) && dataManager.getFoundryData(CharacterSheetUtil.getFeatureKey(obj))?.entryData?.expertise) isManual = false;
+				},
+			});
+		return isManual;
+	}
+
+	static getDispExpertise ({features, dataManager}) {
+		if (!features.some(feature => this._isExpertiseManual({feature, dataManager}))) return null;
 		return CharacterSheetUiUtil.getMuted("Set Expertise on the sheet by clicking the proficiency marker of a skill until it shows a star.");
 	}
 

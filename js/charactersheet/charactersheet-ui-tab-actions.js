@@ -100,7 +100,7 @@ export class CharacterSheetUiTabActions extends CharacterSheetUiModuleBase {
 
 		this._doIfChanged({ident: "resources", data: [state.resources, derived.resources], fn: () => this._update_resources(ctx)});
 		this._doIfChanged({ident: "conditions", data: state.conditions, fn: () => this._update_conditions(ctx)});
-		this._doIfChanged({ident: "defenses", data: [derived.defenses, derived.senses], fn: () => this._update_defenses(ctx)});
+		this._doIfChanged({ident: "defenses", data: [derived.defenseSources, derived.senses], fn: () => this._update_defenses(ctx)});
 		this._doIfChanged({ident: "proficiencies", data: [grants.proficiencies, grants.originToName], fn: () => this._update_proficiencies(ctx)});
 	}
 
@@ -287,16 +287,20 @@ export class CharacterSheetUiTabActions extends CharacterSheetUiModuleBase {
 	_update_defenses ({derived}) {
 		this._dispDefenses.vee.empty();
 
+		const getPts = types => types
+			.flatMap(type => derived.defenses[type]
+				.map(value => `<span title="${derived.defenseSources[type][value].join(", ").qq()}">${value.uppercaseFirst().qq()}</span>`));
+
 		const rows = [
-			{name: "Resistances", values: derived.defenses.resist},
-			{name: "Immunities", values: [...derived.defenses.immune, ...derived.defenses.conditionImmune]},
-			{name: "Vulnerabilities", values: derived.defenses.vulnerable},
-			{name: "Senses", values: derived.senses},
+			{name: "Resistances", pts: getPts(["resist"])},
+			{name: "Immunities", pts: getPts(["immune", "conditionImmune"])},
+			{name: "Vulnerabilities", pts: getPts(["vulnerable"])},
+			{name: "Senses", pts: derived.senses.map(it => it.qq())},
 		]
-			.filter(it => it.values.length);
+			.filter(it => it.pts.length);
 
 		if (!rows.length) return CharacterSheetUiUtil.getMuted("None").vee.appendTo(this._dispDefenses);
-		rows.forEach(({name, values}) => CharacterSheetUiUtil.getRow({name, value: values.map(it => it.uppercaseFirst()).join(", ").qq()}).vee.appendTo(this._dispDefenses));
+		rows.forEach(({name, pts}) => CharacterSheetUiUtil.getRow({name, value: pts.join(", ")}).vee.appendTo(this._dispDefenses));
 	}
 
 	_update_proficiencies ({grants}) {

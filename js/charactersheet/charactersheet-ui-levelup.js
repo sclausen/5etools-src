@@ -260,7 +260,7 @@ class _CharacterSheetLevelUpModal {
 		this._fieldFeatures.vee.toggle(!!features.length);
 		this._dispFeatures.vee.empty();
 		[
-			CharacterSheetUiTabFeatures.getDispExpertise(features),
+			CharacterSheetUiTabFeatures.getDispExpertise({features, dataManager: this._uiSheet.dataManager}),
 			...features.map(feature => CharacterSheetUiUtil.getDispRendered(feature)),
 		]
 			.filter(Boolean)

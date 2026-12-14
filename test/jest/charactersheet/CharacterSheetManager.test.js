@@ -83,6 +83,7 @@ describe("CharacterSheetManager", () => {
 		["more than 20 levels", {levels: [...new Array(21)].map((_, i) => ({id: `${i}`, entity: {ref: {page: "classes.html", source: "XPHB", hash: "a", name: "A"}}}))}],
 		["spent class resources which are not numbers", {classResourcesSpent: {a: "x"}}],
 		["markup in starting equipment coins", {startingEquipmentAdded: {class: {coins: {gp: "<img src=x>"}, options: {}, choices: {}}}}],
+		["disabled effects which are not flags", {effectsDisabled: {a: "x"}}],
 		["spent hit dice which are not numbers", {hitDiceSpent: {cleric_xphb: "x"}}],
 		["an unknown dice mode", {diceMode: "loaded"}],
 		["an invalid item quantity", {inventory: [{id: "a", entity: {ref: null, name: "A", quantity: "x"}}]}],

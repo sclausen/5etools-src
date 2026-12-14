@@ -98,6 +98,7 @@ export class CharacterSheetComponent extends BaseComponent {
 
 			modifiers: [],
 			proficiencyOverrides: {},
+			effectsDisabled: {},
 			acFormula: AC_FORMULA__STANDARD,
 
 			hpCurrent: null,

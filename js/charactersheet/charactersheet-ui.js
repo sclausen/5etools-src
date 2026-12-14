@@ -360,8 +360,8 @@ export class CharacterSheetUi extends BaseComponent {
 			state,
 			resolved,
 			fnGetFeat: uid => this._dataManager.getFeatByUid(uid),
-			fnGetToolNames: group => this._dataManager.getToolNames(group),
 			fnGetSubclasses: cls => this._dataManager.getSubclasses(cls),
+			fnGetFoundryData: key => this._dataManager.getFoundryData(key),
 		});
 		const derived = CharacterSheetCalculator.getDerived({state, resolved, grants});
 

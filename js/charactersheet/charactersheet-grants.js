@@ -1,4 +1,5 @@
 import {
+	DEFENSE_PROPS,
 	MAX_ABILITY_SCORE,
 	ORIGIN__BACKGROUND,
 	ORIGIN__SPECIES,
@@ -9,16 +10,25 @@ import {
 	PROF_LEVEL__PROFICIENT,
 } from "./charactersheet-consts.js";
 import {CharacterSheetClassResources} from "./charactersheet-classresources.js";
+import {CharacterSheetFoundry} from "./charactersheet-foundry.js";
 import {CharacterSheetLevels} from "./charactersheet-levels.js";
 import {CharacterSheetUtil} from "./charactersheet-util.js";
 
 class _CharacterSheetGrantsResolver {
 	static _SKILLS = Object.keys(Parser.SKILL_TO_ATB_ABV);
-	static _LANGUAGES_STANDARD = [...Parser.LANGUAGES_STANDARD, "Draconic"]
-		.map(it => it.toLowerCase())
-		.filter(it => it !== "common")
-		.sort(SortUtil.ascSortLower);
-	static _LANGUAGES_EXOTIC = Parser.LANGUAGES_EXOTIC.map(it => it.toLowerCase());
+	static _TYPE_TO_ANY = {
+		"skill": "anySkill",
+		"tool": "anyTool",
+		"language": "anyLanguage",
+		"save": "anySavingThrow",
+	};
+
+	static _LANGUAGE_GROUP_TO_ANY = {
+		"anyStandard": "anyStandardLanguage",
+		"anyExotic": "anyExoticLanguage",
+		"anyRare": "anyRareLanguage",
+	};
+
 	static _LANGUAGES_ALL = Parser.LANGUAGES_ALL.map(it => it.toLowerCase()).filter(it => it !== "common");
 
 	static _ABILITIES_SPELLCASTING = ["int", "wis", "cha"];
@@ -50,14 +60,12 @@ class _CharacterSheetGrantsResolver {
 
 	static _UID_FEAT_ABILITY_SCORE_IMPROVEMENT = "ability score improvement|xphb";
 
-	static _DEFENSE_PROPS = ["resist", "immune", "vulnerable", "conditionImmune"];
-
-	constructor ({state, resolved, fnGetFeat, fnGetToolNames, fnGetSubclasses}) {
+	constructor ({state, resolved, fnGetFeat, fnGetSubclasses, fnGetFoundryData}) {
 		this._state = state;
 		this._resolved = resolved;
 		this._fnGetFeat = fnGetFeat;
-		this._fnGetToolNames = fnGetToolNames;
 		this._fnGetSubclasses = fnGetSubclasses;
+		this._fnGetFoundryData = fnGetFoundryData;
 
 		this._level = state.levels.length;
 		this._classes = CharacterSheetLevels.getClassMetas(state)
@@ -76,9 +84,13 @@ class _CharacterSheetGrantsResolver {
 		this._spells = [];
 		this._masteries = [];
 		this._featureOptions = [];
-		this._defenses = this.constructor._DEFENSE_PROPS.mergeMap(prop => ({[prop]: []}));
+		this._defenses = [];
 		this._size = null;
 		this._abilityIncreases = [];
+		this._idToEffect = {};
+		this._varsEffects = {};
+		this._fnsExpertise = [];
+		this._featureName = null;
 		this._choices = [];
 	}
 
@@ -89,10 +101,17 @@ class _CharacterSheetGrantsResolver {
 		this._doApplyManualFeats();
 
 		this._feats.forEach(meta => this._doApplyFeat(meta));
+		this._fnsExpertise.forEach(fn => fn());
+
+		const {species} = this._resolved;
+		if (species) this._doApplyEffects(CharacterSheetUtil.getEntityKey({prop: "race", ent: species}));
+		this._optionalfeatures.forEach(({uid}) => this._doApplyEffects(`optionalfeature:${DataUtil.proxy.getNormalizedUid("optionalfeature", uid, "optfeature")}`));
 
 		return {
 			classes: this._classes,
 			abilityIncreases: this._abilityIncreases,
+			effects: Object.values(this._idToEffect),
+			varsEffects: this._varsEffects,
 			originToName: this._getOriginToName(),
 			proficiencies: this._proficiencies,
 			feats: this._feats,
@@ -107,6 +126,14 @@ class _CharacterSheetGrantsResolver {
 	}
 
 	/* -------------------------------------------- */
+
+	_doApplyEffects (key) {
+		(this._fnGetFoundryData(key)?.effects || []).forEach(effect => this._idToEffect[effect.id] = effect);
+	}
+
+	_doApplyScales ({key, level}) {
+		Object.assign(this._varsEffects, CharacterSheetFoundry.getScaleVars({scales: this._fnGetFoundryData(key)?.scales || [], level}));
+	}
 
 	_getOriginToName () {
 		const {background, species} = this._resolved;
@@ -185,22 +212,19 @@ class _CharacterSheetGrantsResolver {
 				.sort(SortUtil.ascSortLower);
 		}
 
-		const isAny = group === "any";
-		const out = [
-			...(group === "anySkill" || (isAny && type === "skill")) ? this.constructor._SKILLS : [],
-			...(group === "anyTool" || (isAny && type === "tool")) ? this._fnGetToolNames("any") || [] : [],
-			...["anyArtisansTool", "anyMusicalInstrument", "anyGamingSet"].includes(group) ? this._fnGetToolNames(group) || [] : [],
-			...group === "anyStandard" ? this.constructor._LANGUAGES_STANDARD : [],
-			...["anyExotic", "anyRare"].includes(group) ? this.constructor._LANGUAGES_EXOTIC : [],
-			...(group === "anyLanguage" || (isAny && type === "language")) ? this.constructor._LANGUAGES_ALL : [],
-			...(isAny && type === "save") ? Parser.ABIL_ABVS : [],
-		];
-		return out.length ? out : null;
+		const keyAny = group === "any" ? this.constructor._TYPE_TO_ANY[type] : this.constructor._LANGUAGE_GROUP_TO_ANY[group] || group;
+		if (!keyAny || ["anyWeapon", "anyArmor"].includes(keyAny)) return null;
+
+		return Renderer.generic.getMappedAnyProficiency({keyAny, countRaw: 1})?.from
+			.map(it => it.name)
+			.filter(it => !["common", "other"].includes(it)) ?? null;
 	}
+
+	_getPtFeature () { return this._featureName ? {feature: this._featureName} : {}; }
 
 	_addProficiency ({type, value, origin}) {
 		if (type === "expertise") {
-			this._proficiencies.push({type: "skill", value, level: PROF_LEVEL__EXPERTISE, origin});
+			this._proficiencies.push({type: "skill", value, level: PROF_LEVEL__EXPERTISE, origin, ...this._getPtFeature()});
 			return;
 		}
 
@@ -209,7 +233,7 @@ class _CharacterSheetGrantsResolver {
 				? "skill"
 				: this.constructor._LANGUAGES_ALL.includes(value) ? "language" : "tool"
 			: type;
-		this._proficiencies.push({type: typeValue, value, level: PROF_LEVEL__PROFICIENT, origin});
+		this._proficiencies.push({type: typeValue, value, level: PROF_LEVEL__PROFICIENT, origin, ...this._getPtFeature()});
 	}
 
 	_getBlockDisplay (block) {
@@ -222,8 +246,8 @@ class _CharacterSheetGrantsResolver {
 			.join(", ");
 	}
 
-	_doApplyProficiencies ({type, sets, origin, keyBase}) {
-		const label = this.constructor._TYPE_TO_LABEL[type];
+	_doApplyProficiencies ({type, sets, origin, keyBase, labelPrefix = null}) {
+		const label = [labelPrefix, type === "expertise" && labelPrefix ? null : this.constructor._TYPE_TO_LABEL[type]].filter(Boolean).join(": ");
 		const setMeta = this._getSelectedSet({
 			sets,
 			keyBase,
@@ -288,7 +312,7 @@ class _CharacterSheetGrantsResolver {
 			.forEach(value => this._addProficiency({type, value, origin}));
 	}
 
-	_doApplyEntityProficiencies ({ent, origin, keyBase}) {
+	_doApplyEntityProficiencies ({ent, origin, keyBase, labelPrefix = null}) {
 		[
 			["skill", ent.skillProficiencies],
 			["tool", ent.toolProficiencies],
@@ -302,27 +326,29 @@ class _CharacterSheetGrantsResolver {
 			],
 			["expertise", ent.expertise],
 		]
-			.forEach(([type, sets]) => this._doApplyProficiencies({type, sets, origin, keyBase}));
+			.forEach(([type, sets]) => this._doApplyProficiencies({type, sets, origin, keyBase, labelPrefix}));
 	}
 
 	/* -------------------------------------------- */
 
-	_doApplyDefenses ({ent, origin, keyBase}) {
-		this.constructor._DEFENSE_PROPS
+	_addDefense ({type, value, origin}) { this._defenses.push({type, value, origin, ...this._getPtFeature()}); }
+
+	_doApplyDefenses ({ent, origin, keyBase, labelPrefix = null}) {
+		DEFENSE_PROPS
 			.forEach(prop => {
 				(ent[prop] || [])
 					.forEach((it, ix) => {
-						if (typeof it === "string") return this._defenses[prop].push(it);
+						if (typeof it === "string") return this._addDefense({type: prop, value: it, origin});
 						if (!it.choose?.from) return;
 						this._addChoice({
 							key: `${keyBase}:${prop}:${ix}`,
 							type: prop,
-							label: {resist: "Resistance", immune: "Immunity", vulnerable: "Vulnerability", conditionImmune: "Condition Immunity"}[prop],
+							label: [labelPrefix, {resist: "Resistance", immune: "Immunity", vulnerable: "Vulnerability", conditionImmune: "Condition Immunity"}[prop]].filter(Boolean).join(": "),
 							origin,
 							count: it.choose.count ?? 1,
 							from: it.choose.from,
 						})
-							.forEach(value => this._defenses[prop].push(value));
+							.forEach(value => this._addDefense({type: prop, value, origin}));
 					});
 			});
 	}
@@ -411,7 +437,7 @@ class _CharacterSheetGrantsResolver {
 				const key = `${keyBase}:feat:${ixSet}:${k}`;
 				if (k === "any") return this._addChoiceFeats({key, label: "Feat", origin, count: Number(v)});
 				if (k === "anyFromCategory") return this._addChoiceFeats({key, label: "Feat", origin, count: v.count || 1, categories: [v.category].flat()});
-				this._addFeat({uid: CharacterSheetUtil.getNormalizedUid(k), origin});
+				this._addFeat({uid: DataUtil.proxy.getNormalizedUid("feat", k, "feat"), origin});
 			});
 	}
 
@@ -430,6 +456,7 @@ class _CharacterSheetGrantsResolver {
 	_doApplyFeat ({key, ent}) {
 		if (!ent) return;
 
+		this._doApplyEffects(CharacterSheetUtil.getEntityKey({prop: "feat", ent}));
 		this._doApplyAbilityIncreases({ent, origin: key, keyBase: key});
 		this._doApplyEntityProficiencies({ent, origin: key, keyBase: key});
 		this._doApplyDefenses({ent, origin: key, keyBase: key});
@@ -520,7 +547,7 @@ class _CharacterSheetGrantsResolver {
 
 				if (typeof spell === "string") {
 					const [uid, flag] = spell.split("#");
-					return add({uid: CharacterSheetUtil.getNormalizedUid(uid), isCantrip: flag === "c"});
+					return add({uid: DataUtil.proxy.getNormalizedUid("spell", uid, "spell"), isCantrip: flag === "c"});
 				}
 
 				if (!spell.choose) return;
@@ -536,7 +563,7 @@ class _CharacterSheetGrantsResolver {
 					count: spell.count ?? spell.choose.count ?? 1,
 					...isFilter
 						? {filterExpression}
-						: {from: (spell.choose.from || []).map(uid => CharacterSheetUtil.getNormalizedUid(uid.split("#")[0]))},
+						: {from: (spell.choose.from || []).map(uid => DataUtil.proxy.getNormalizedUid("spell", uid.split("#")[0], "spell"))},
 				})
 					.forEach(uid => add({uid, isCantrip, isPreparable: prop === "known" && isFilter && !isCantrip && !!ent.className}));
 			});
@@ -564,7 +591,7 @@ class _CharacterSheetGrantsResolver {
 		const recharge = {"daily": "restLong", "rest": "restShort"}[rechargeType];
 		if (!recharge) return null;
 
-		const count = uses === "pb" ? CharacterSheetUtil.getProficiencyBonus(this._level) : parseInt(uses);
+		const count = uses === "pb" ? Parser.levelToPb(this._level) : parseInt(uses);
 		if (isNaN(count)) return null;
 		return {count, recharge};
 	}
@@ -607,6 +634,8 @@ class _CharacterSheetGrantsResolver {
 		this._doApplyClass_features({ent: cls, featuresByLevel: cls.classFeatures, level, origin, keyBase});
 		if (subclass) this._doApplyClass_features({ent: subclass, featuresByLevel: subclass.subclassFeatures, level, origin, keyBase: keyBaseSubclass});
 
+		this._doApplyClass_featureData({meta, keyBase});
+
 		meta.namesConsumed = CharacterSheetClassResources.getConsumedNames([cls, ...this._fnGetSubclasses(cls) || []]);
 
 		this._doApplyProgressionFeats({progressions: cls.featProgression, origin, keyBase, level});
@@ -636,6 +665,63 @@ class _CharacterSheetGrantsResolver {
 			level,
 			fnGetSourceKey: ability => abilityCaster && ability === abilityCaster ? origin : meta.originSubclass,
 		});
+	}
+
+	static _getFeaturesNested (obj) {
+		if (obj instanceof Array) return obj.flatMap(it => this._getFeaturesNested(it));
+		if (obj == null || typeof obj !== "object") return [];
+		if (obj.type === "options" && obj.count != null) return [];
+		return [
+			...CharacterSheetUtil.isFeature(obj) ? [obj] : [],
+			...Object.values(obj).flatMap(it => this._getFeaturesNested(it)),
+		];
+	}
+
+	static _getSetsFeature (sets) {
+		const isSingles = sets?.length > 1 && sets.every(set => Object.values(set).length === 1 && Object.values(set)[0] === true);
+		return isSingles ? [{choose: {from: sets.flatMap(set => Object.keys(set))}}] : sets;
+	}
+
+	_doApplyClass_featureData ({meta: {ent: cls, subclass, level, origin}, keyBase}) {
+		this._doApplyScales({key: CharacterSheetUtil.getEntityKey({prop: "class", ent: cls}), level});
+		if (subclass) this._doApplyScales({key: CharacterSheetUtil.getSubclassKey(subclass), level});
+
+		this.constructor._getFeaturesNested([
+			...cls.classFeatures || [],
+			...subclass?.subclassFeatures || [],
+			...this._featureOptions.filter(it => [cls, subclass].includes(it.ent)).map(it => it.entry),
+		])
+			.filter(feature => feature.level <= level)
+			.forEach(feature => {
+				const key = CharacterSheetUtil.getFeatureKey(feature);
+				this._doApplyEffects(key);
+				this._doApplyScales({key, level});
+
+				const data = this._fnGetFoundryData(key)?.entryData;
+				if (!data) return;
+
+				const {expertise, ...dataOther} = data;
+				const opts = {
+					origin,
+					keyBase: `${keyBase}:effect:${feature.level}:${feature.name}`.toLowerCase(),
+					labelPrefix: `${feature.name} (Level ${feature.level})`,
+				};
+
+				this._doWithFeatureName(feature.name, () => {
+					this._doApplyEntityProficiencies({ent: dataOther, ...opts});
+					this._doApplyDefenses({ent: dataOther, ...opts});
+				});
+				this._fnsExpertise.push(() => this._doWithFeatureName(
+					feature.name,
+					() => this._doApplyEntityProficiencies({ent: {expertise: this.constructor._getSetsFeature(expertise)}, ...opts}),
+				));
+			});
+	}
+
+	_doWithFeatureName (name, fn) {
+		this._featureName = name;
+		fn();
+		this._featureName = null;
 	}
 
 	_doApplyClass_proficiencies ({prof, origin, keyBase}) {
@@ -790,7 +876,7 @@ class _CharacterSheetGrantsResolver {
 }
 
 export class CharacterSheetGrants {
-	static getGrants ({state, resolved, fnGetFeat, fnGetToolNames, fnGetSubclasses}) {
-		return new _CharacterSheetGrantsResolver({state, resolved, fnGetFeat, fnGetToolNames, fnGetSubclasses}).getGrants();
+	static getGrants ({state, resolved, fnGetFeat, fnGetSubclasses, fnGetFoundryData}) {
+		return new _CharacterSheetGrantsResolver({state, resolved, fnGetFeat, fnGetSubclasses, fnGetFoundryData}).getGrants();
 	}
 }

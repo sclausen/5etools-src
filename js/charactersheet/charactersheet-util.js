@@ -38,14 +38,14 @@ export class CharacterSheetUtil {
 
 	static getCharacterName (state) { return state.name.trim() || "Unnamed Character"; }
 
-	static getNormalizedUid (uid) {
-		const [name, source] = uid.toLowerCase().split("|").map(it => it.trim());
-		return `${name}|${source || Parser.SRC_PHB.toLowerCase()}`;
+	static isFeature (obj) { return !!(obj.name && obj.source && obj.className && obj.level); }
+
+	static getFeatureKey (feature) {
+		const prop = feature.subclassShortName ? "subclassFeature" : "classFeature";
+		return `${prop}:${UrlUtil.URL_TO_HASH_BUILDER[prop](feature)}`;
 	}
 
-	static getProficiencyBonus (level) {
-		return Math.ceil(Math.max(1, level) / 4) + 1;
-	}
+	static getEntityKey ({prop, ent: {name, source}}) { return `${prop}:${name}|${source}`.toLowerCase(); }
 
 	static getHpCurrent ({state, hpMax}) {
 		const max = Math.max(0, hpMax);
@@ -68,15 +68,21 @@ export class CharacterSheetUtil {
 			.unique();
 	}
 
-	static getProficiencySources ({grants, type, values}) {
-		return grants.proficiencies
+	static getProficiencySources ({grants, type, values}) { return this._getSources({grants, metas: grants.proficiencies, type, values}); }
+
+	static getDefenseSources ({grants, type, values}) { return this._getSources({grants, metas: grants.defenses, type, values}); }
+
+	static _getSources ({grants, metas, type, values}) {
+		return metas
 			.filter(it => it.type === type && values.includes(it.value))
-			.map(({origin}) => grants.originToName[origin])
+			.map(({origin, feature}) => [grants.originToName[origin], feature].filter(Boolean).join(": "))
 			.filter(Boolean)
 			.unique();
 	}
 
 	static isClassOrigin (origin) { return origin === ORIGIN__CLASS || origin.startsWith(`${ORIGIN__CLASS}:`); }
+
+	static getSubclassKey ({className, classSource, shortName, source}) { return ["subclass:", className, classSource, shortName, source].join("|").toLowerCase(); }
 
 	static getSubclassUid (ent) { return `${ent.shortName}|${ent.source}`.toLowerCase(); }
 

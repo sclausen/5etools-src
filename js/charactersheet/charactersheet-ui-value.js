@@ -143,18 +143,26 @@ class _CharacterSheetUiValueModal {
 		return veT`<div class="ve-charsheet__modifier-add ve-flex-v-center">${selMode}${iptValue}${selSource}${iptNote}${selScope}${btnAdd}</div>`;
 	}
 
+	_getRowPart ({label, value, text = null, effectId = null, source = null, isDisabled = false, isFirst = false}) {
+		const cbActive = effectId
+			? veT`<input type="checkbox" class="ve-mr-2" title="Applied automatically. Untick if it does not apply." aria-label="${`Apply ${label}`.qq()}">`
+				.vee.onn("change", () => this._ui.comp.setObjectValue("effectsDisabled", effectId, cbActive.checked ? null : true))
+			: null;
+		if (cbActive) cbActive.checked = !isDisabled;
+
+		return veT`<div class="ve-charsheet__row ve-split-v-center ve-bb-1p ${isDisabled ? "ve-muted" : ""}">
+			<label class="ve-flex-v-center ve-mb-0 ve-min-w-0">${cbActive}${source ? CharacterSheetUiUtil.getLinkModifierSource(source) : `<div>${`${label}`.qq()}</div>`}</label>
+			<div>${text ?? (isFirst ? value : UiUtil.intToBonus(value))}</div>
+		</div>`;
+	}
+
 	_update (ctx) {
 		const value = this._fnGetValue(ctx);
 		if (!value) return;
 
 		this._wrpParts.vee.empty();
-		value.parts.forEach(({label, value}, i) => {
-			veT`<div class="ve-charsheet__row ve-split-v-center ve-bb-1p">
-				<div>${`${label}`.qq()}</div>
-				<div>${i ? UiUtil.intToBonus(value) : value}</div>
-			</div>`
-				.vee.appendTo(this._wrpParts);
-		});
+		value.parts.forEach((part, i) => this._getRowPart({...part, isFirst: !i}).vee.appendTo(this._wrpParts));
+		value.partsDisabled.forEach(part => this._getRowPart(part).vee.appendTo(this._wrpParts));
 		veT`<div class="ve-charsheet__row ve-split-v-center ve-bb-1p ve-bold">
 			<div>Total</div>
 			<div>${`${value.total}`.qq()}</div>

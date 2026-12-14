@@ -67,7 +67,7 @@ describe("Choices", () => {
 		const char = getCharacter({cls: "Monk"});
 		expect(char.getGrants().choices.some(it => it.type === "tool")).toBe(false);
 		char.doChoose(it => it.type === "set", ["1"]);
-		expect(char.getGrants().choices.find(it => it.type === "tool").from).toEqual(["drum", "lute"]);
+		expect(char.getGrants().choices.find(it => it.type === "tool").from).toEqual(Renderer.generic.FEATURE__TOOLS_MUSICAL_INSTRUMENTS);
 	});
 
 	it("Offers two standard languages", () => {
@@ -127,7 +127,7 @@ describe("Choices", () => {
 	it("Offers resistances of a choosable legacy", () => {
 		const char = getCharacter({species: "Tiefling"});
 		char.doChoose(it => it.type === "resist", ["fire"]);
-		expect(char.getGrants().defenses.resist).toEqual(["fire"]);
+		expect(char.getDerived().defenses.resist).toEqual(["fire"]);
 	});
 });
 

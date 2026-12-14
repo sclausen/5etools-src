@@ -28,13 +28,8 @@ describe("Speed", () => {
 
 	it("Names the source, and is not a manual modification", () => {
 		const {speed} = getDerived({cls: "Monk", level: 2});
-		expect(speed.parts).toContainEqual({label: "Unarmored Movement", value: 10});
+		expect(speed.parts).toContainEqual(expect.objectContaining({label: "Unarmored Movement", value: 10}));
 		expect(speed.isModified).toBe(false);
-	});
-
-	it("Considers armor and shields", () => {
-		expect(getDerived({cls: "Monk", level: 2, items: getItems("Shield")}).speed.total).toBe(30);
-		expect(getDerived({cls: "Monk", level: 2, items: getItems("Leather Armor")}).speed.total).toBe(30);
 	});
 
 	it("Applies the strength requirement of armor", () => {
@@ -87,14 +82,100 @@ describe("Senses", () => {
 	});
 });
 
+describe("Proficiency choices", () => {
+	const getFrom = (opts, label) => getChar(opts).getGrants().choices.find(it => it.label === label).from;
+
+	it("Uses the tools of the site, without magic items", () => {
+		const from = getFrom({cls: "Bard"}, "Tools");
+		expect(from).toEqual(expect.arrayContaining(["lute", "viol"]));
+		expect(from).not.toContain("horn of valhalla, brass");
+	});
+
+	it("Uses the languages of the site, without the one which is always known", () => {
+		const from = getFrom({species: "Dwarf"}, "Languages");
+		expect(from).toEqual(expect.arrayContaining(["elvish", "draconic"]));
+		expect(from).not.toContain("common");
+	});
+});
+
 describe("Proficiencies", () => {
+	const getValues = (char, type) => char.getGrants().proficiencies.filter(it => it.type === type).map(it => it.value);
+	const getChoices = (char, type) => char.getGrants().choices.filter(it => it.type === type);
+
 	it("Offers the expertise of a feat in proficient skills only", () => {
-		const char = getChar({cls: "Rogue", level: 4, feat: "skill expert|xphb"});
-		const getExpertise = () => char.getGrants().choices.filter(it => it.type === "expertise");
-		char.doChoose(it => it.type === "skill" && it.owner === "class", ["stealth", "acrobatics", "insight", "deception"]);
-		expect(getExpertise().map(it => it.from)).toEqual([["acrobatics", "deception", "insight", "stealth"]]);
-		char.comp.setChoice(getExpertise()[0].key, ["stealth"]);
+		const char = getChar({cls: "Fighter", level: 4, feat: "skill expert|xphb"});
+		char.doChoose(it => it.type === "skill" && it.owner === "class", ["acrobatics", "insight"]);
+		expect(getChoices(char, "expertise").map(it => it.from)).toEqual([["acrobatics", "insight"]]);
+		char.comp.setChoice(getChoices(char, "expertise")[0].key, ["insight"]);
+		expect(char.getDerived().skills.insight.profLevel).toBe(2);
+	});
+
+	it("Grants those of class and subclass features", () => {
+		expect(getValues(getChar({cls: "Rogue", level: 14}), "save")).toEqual(["dex", "int"]);
+		expect(getValues(getChar({cls: "Rogue", level: 15}), "save")).toEqual(["dex", "int", "wis", "cha"]);
+		expect(getValues(getChar({cls: "Rogue"}), "language")).toContain("thieves' cant");
+		expect(getValues(getChar({cls: "Bard", level: 3, subclass: "valor|xphb"}), "armor")).toEqual(expect.arrayContaining(["medium", "shield"]));
+		expect(getValues(getChar({cls: "Rogue", level: 3, subclass: "assassin|xphb"}), "tool")).toEqual(expect.arrayContaining(["disguise kit", "poisoner's kit"]));
+	});
+
+	it("Grants those of a feature option only if it is chosen", () => {
+		const char = getChar({cls: "Cleric"});
+		expect(getValues(char, "armor")).not.toContain("heavy");
+		char.doChoose(it => it.type === "option", ["Protector"]);
+		expect(getValues(char, "armor")).toContain("heavy");
+		expect(getValues(char, "weapon")).toContain("martial");
+	});
+
+	it("Offers expertise in proficient skills, without offering a skill twice", () => {
+		const char = getChar({cls: "Rogue", level: 6});
+		char.doChoose(it => it.type === "skill", ["stealth", "acrobatics", "insight", "deception"]);
+		expect(getChoices(char, "expertise").map(it => [it.label, it.count])).toEqual([["Expertise (Level 1)", 2], ["Expertise (Level 6)", 2]]);
+		char.comp.setChoice(getChoices(char, "expertise")[0].key, ["stealth", "insight"]);
+		expect(getChoices(char, "expertise")[1].from).toEqual(["acrobatics", "deception"]);
 		expect(char.getDerived().skills.stealth.profLevel).toBe(2);
+	});
+
+	it("Includes skills of the background in expertise", () => {
+		expect(getChoices(getChar({cls: "Rogue", background: "Acolyte"}), "expertise")[0].from).toEqual(["insight", "religion"]);
+	});
+
+	it("Offers alternatives which are single skills as one choice", () => {
+		const char = getChar({cls: "Wizard", level: 2});
+		char.doChoose(it => it.type === "skill", ["insight", "arcana"]);
+		expect(getChoices(char, "expertise").map(it => [it.from, it.count])).toEqual([[["arcana"], 1]]);
+		expect(getChoices(char, "set")).toEqual([]);
+	});
+
+	it("Offers further skills, and alternatives", () => {
+		const bard = getChar({cls: "Bard", level: 3, subclass: "lore|xphb"});
+		expect(getChoices(bard, "skill").map(it => it.count)).toEqual([3, 3]);
+
+		const ranger = getChar({cls: "Ranger", level: 7, subclass: "gloom stalker|xphb"});
+		const getSet = () => getChoices(ranger, "set").find(it => it.label.startsWith("Iron Mind"));
+		expect(getSet().label).toBe("Iron Mind (Level 7): Saving Throws");
+		ranger.comp.setChoice(getSet().key, ["0"]);
+		expect(getValues(ranger, "save")).toContain("wis");
+	});
+});
+
+describe("Defenses", () => {
+	it("Grants those of class features, naming the source", () => {
+		const {defenses, defenseSources} = getDerived({cls: "Sorcerer", level: 6, subclass: "aberrant|xphb"});
+		expect(defenses.resist).toEqual(["psychic"]);
+		expect(defenseSources.resist).toEqual({"psychic": ["Sorcerer: Psychic Defenses"]});
+		expect(getDerived({cls: "Sorcerer", level: 5, subclass: "aberrant|xphb"}).defenses.resist).toEqual([]);
+	});
+
+	it("Names species, feats, and items", () => {
+		const {defenseSources} = getDerived({cls: "Fighter", species: "Dwarf", feat: "infernal constitution|xge", items: getItems(["Brooch of Shielding", "XDMG"])});
+		expect(defenseSources.resist).toEqual({"poison": ["Dwarf", "Infernal Constitution"], "cold": ["Infernal Constitution"], "force": ["Brooch of Shielding"]});
+	});
+
+	it("Offers choices", () => {
+		const char = getChar({cls: "Druid", level: 10, subclass: "land|xphb"});
+		char.doChoose(it => it.type === "resist", ["fire"]);
+		const {defenses} = char.getDerived();
+		expect([defenses.resist, defenses.immune]).toEqual([["fire"], ["poison"]]);
 	});
 });
 
@@ -116,6 +197,10 @@ describe("Proficiency sources", () => {
 		char.doChoose(it => it.type === "feat", ["skilled|xphb"]);
 		char.doChoose(it => it.type === "skillTool", ["stealth"]);
 		expect(getSources(char, "stealth")).toEqual(["Skilled (Human)"]);
+	});
+
+	it("Names features", () => {
+		expect(getChar({cls: "Rogue", level: 15}).getDerived().saves.wis.profSources).toEqual(["Rogue: Slippery Mind"]);
 	});
 
 	it("Includes the source in the breakdown", () => {

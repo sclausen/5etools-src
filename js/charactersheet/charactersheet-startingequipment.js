@@ -36,9 +36,7 @@ export class CharacterSheetStartingEquipment {
 			.joinConjunct(", ", " or ");
 	}
 
-	static getCoins (cp) {
-		return {gp: Math.floor(cp / 100), sp: Math.floor((cp % 100) / 10), cp: cp % 10};
-	}
+	static getCoins (cp) { return {gp: 0, sp: 0, cp: 0, ...CurrencyUtil.doSimplifyCoins({cp})}; }
 
 	/* -------------------------------------------- */
 

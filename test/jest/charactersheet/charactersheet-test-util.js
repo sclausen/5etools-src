@@ -10,23 +10,17 @@ import {patchLoadJson, unpatchLoadJson} from "../../../node/util.js";
 import {CharacterSheetCalculator} from "../../../js/charactersheet/charactersheet-calculator.js";
 import {CharacterSheetComponent} from "../../../js/charactersheet/charactersheet-component.js";
 import {CharacterSheetDataManager} from "../../../js/charactersheet/charactersheet-datamanager.js";
+import {CharacterSheetFoundry} from "../../../js/charactersheet/charactersheet-foundry.js";
 import {CharacterSheetGrants} from "../../../js/charactersheet/charactersheet-grants.js";
 import {CharacterSheetLevels} from "../../../js/charactersheet/charactersheet-levels.js";
 import {CharacterSheetUtil} from "../../../js/charactersheet/charactersheet-util.js";
-
-const _TOOL_NAMES = {
-	anyArtisansTool: ["smith's tools", "weaver's tools"],
-	anyMusicalInstrument: ["drum", "lute"],
-	anyGamingSet: ["dice set"],
-	any: ["smith's tools", "weaver's tools", "drum", "lute", "dice set", "thieves' tools"],
-};
 
 let _data = null;
 
 export const pLoadTestData = async () => {
 	patchLoadJson();
 	try {
-		const [classes, subclasses, backgrounds, species, feats, items, tables] = await Promise.all([
+		const [classes, subclasses, backgrounds, species, feats, items, tables, foundryData] = await Promise.all([
 			DataLoader.pCacheAndGetAllSite("class"),
 			DataLoader.pCacheAndGetAllSite("subclass"),
 			DataLoader.pCacheAndGetAllSite(UrlUtil.PG_BACKGROUNDS),
@@ -34,8 +28,9 @@ export const pLoadTestData = async () => {
 			DataLoader.pCacheAndGetAllSite(UrlUtil.PG_FEATS),
 			DataLoader.pCacheAndGetAllSite(UrlUtil.PG_ITEMS),
 			DataLoader.pCacheAndGetAllSite(UrlUtil.PG_TABLES),
+			CharacterSheetFoundry.pGetLookup(),
 		]);
-		_data = {classes, subclasses, backgrounds, species, feats, items, tables};
+		_data = {classes, subclasses, backgrounds, species, feats, items, tables, foundryData};
 	} finally {
 		unpatchLoadJson();
 	}
@@ -58,16 +53,16 @@ export const getSubclasses = cls => _data.subclasses.filter(it => it.className =
 
 const _getClassRef = ent => CharacterSheetUtil.getRef({page: UrlUtil.PG_CLASSES, ent});
 
-export const getCharacter = ({cls = null, levels = null, background = null, species = null, level = 1, state = {}, items = {}} = {}) => {
+export const getCharacter = ({cls = null, clsSource = "XPHB", levels = null, background = null, species = null, level = 1, state = {}, items = {}} = {}) => {
 	const classNames = levels || (cls ? [...new Array(level)].map(() => cls) : []);
 	const classes = {};
 	const addClass = ent => classes[_getClassRef(ent).hash] = ent;
-	classNames.unique().forEach(name => addClass(getClass(name)));
+	classNames.unique().forEach(name => addClass(getClass(name, clsSource)));
 
 	const comp = new CharacterSheetComponent();
 	comp.setStateFrom({
 		state: {
-			levels: classNames.map((name, i) => ({id: `level-${i}`, entity: {ref: _getClassRef(getClass(name))}})),
+			levels: classNames.map((name, i) => ({id: `level-${i}`, entity: {ref: _getClassRef(getClass(name, clsSource))}})),
 			inventory: Object.entries(items).map(([id, {ent, ...rest}]) => ({id, entity: {ref: null, name: ent?.name, quantity: 1, isEquipped: true, ...rest}})),
 			...state,
 		},
@@ -81,7 +76,7 @@ export const getCharacter = ({cls = null, levels = null, background = null, spec
 		feats: {},
 		optionalfeatures: {},
 		spells: {},
-		tableSlots: _data.tables.find(it => `${it.name}|${it.source}` === CharacterSheetDataManager.UID_TABLE_MULTICLASS_SLOTS) || null,
+		tableSlots: _find("tables", CharacterSheetDataManager.TABLE_MULTICLASS_SLOTS.name, CharacterSheetDataManager.TABLE_MULTICLASS_SLOTS.source),
 		items: Object.fromEntries(Object.entries(items).map(([id, {ent}]) => [id, ent])),
 	};
 
@@ -89,8 +84,8 @@ export const getCharacter = ({cls = null, levels = null, background = null, spec
 		state: comp.state,
 		resolved,
 		fnGetFeat: getFeatByUid,
-		fnGetToolNames: group => _TOOL_NAMES[group],
 		fnGetSubclasses: ent => getSubclasses(ent),
+		fnGetFoundryData: key => _data.foundryData[key] || null,
 	});
 
 	const doChoose = (fnFilter, values) => comp.setChoice(getGrants().choices.find(fnFilter).key, values);

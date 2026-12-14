@@ -36,7 +36,7 @@ describe("Base values", () => {
 		expect(derived.passivePerception.total).toBe(13);
 		expect(derived.initiative.total).toBe(-1);
 		expect(derived.speed.total).toBe(30);
-		expect(derived.hpMax.total).toBe(9);
+		expect(derived.hpMax.total).toBe(9 + 1);
 		expect(derived.defenses.resist).toEqual(["poison"]);
 		expect(derived.senses).toEqual(["Darkvision 120 ft."]);
 	});
@@ -54,15 +54,15 @@ describe("Base values", () => {
 	});
 
 	it("Uses average hit points for further levels", () => {
-		expect(getReferenceDerived({level: 3}).hpMax.total).toBe(9 + 6 + 6);
+		expect(getReferenceDerived({level: 3}).hpMax.total).toBe(9 + 6 + 6 + 3);
 	});
 
-	it.each([[null, 9], [4, 4], [30, 9], [-2, 0]])("Clamps current hit points %p to %p", (hpCurrent, expected) => {
+	it.each([[null, 10], [4, 4], [30, 10], [-2, 0]])("Clamps current hit points %p to %p", (hpCurrent, expected) => {
 		expect(getReferenceDerived({state: {hpCurrent}}).hpCurrent).toBe(expected);
 	});
 
 	it("Clamps current hit points if the maximum is lowered", () => {
-		expect(getReferenceDerived({state: {hpCurrent: 9}, modifiers: [{target: "hpMax", value: -4}]}).hpCurrent).toBe(5);
+		expect(getReferenceDerived({state: {hpCurrent: 9}, modifiers: [{target: "hpMax", value: -5}]}).hpCurrent).toBe(5);
 	});
 });
 
@@ -85,7 +85,7 @@ describe("Modifiers", () => {
 	it("Propagates ability scores", () => {
 		const derived = getReferenceDerived({modifiers: [{target: "ability:con", mode: "set", value: 19}]});
 		expect(derived.abilities.con.score.isModified).toBe(true);
-		expect(derived.hpMax.total).toBe(12);
+		expect(derived.hpMax.total).toBe(12 + 1);
 		expect(derived.hpMax.isModified).toBe(false);
 	});
 
@@ -265,13 +265,13 @@ describe("Levels", () => {
 	it("Uses stored hit point rolls, except at level 1", () => {
 		const char = getReference({level: 3});
 		char.comp.state.levels = char.comp.state.levels.map(({id, entity}, i) => ({id, entity: {...entity, hp: [1, 2, null][i]}}));
-		expect(char.getDerived().hpMax.total).toBe(9 + 3 + 6);
+		expect(char.getDerived().hpMax.total).toBe(9 + 3 + 6 + 3);
 	});
 
 	it("Gains at least one hit point per level", () => {
 		const char = getReference({level: 2, state: {abilityScores: {...SCORES, con: 3}}});
 		char.comp.state.levels = char.comp.state.levels.map(({id, entity}) => ({id, entity: {...entity, hp: 1}}));
-		expect(char.getDerived().hpMax.total).toBe(4 + 1);
+		expect(char.getDerived().hpMax.total).toBe(4 + 1 + 2);
 	});
 
 	const getWithFeats = ({level, uids, ability, scores, set = "0"}) => {
@@ -311,7 +311,7 @@ describe("Levels", () => {
 	it("Limits stored rolls to the hit die", () => {
 		const char = getReference({level: 2});
 		char.comp.state.levels = char.comp.state.levels.map(({id, entity}) => ({id, entity: {...entity, hp: 500}}));
-		expect(char.getDerived().hpMax.total).toBe(9 + 9);
+		expect(char.getDerived().hpMax.total).toBe(9 + 9 + 2);
 	});
 
 	it("Does not treat subclasses without spellcasting as casters", () => {
@@ -394,8 +394,14 @@ describe("Unarmed strikes", () => {
 		expect(getUnarmed({cls: "Monk", level: 5, state: {abilityScores}})).toEqual([6, "1d8", 3]);
 	});
 
-	it("Suppresses martial arts in armor or with a shield", () => {
-		expect(getUnarmed({cls: "Monk", state: {abilityScores}, items: {a: {ent: getItem("Shield")}}})).toEqual([4, null, 3]);
+	it("Can switch martial arts off", () => {
+		const char = getCharacter({cls: "Monk", state: {abilityScores}, items: {a: {ent: getItem("Dagger")}}});
+		const {effectId, label, text} = char.getDerived().unarmedStrike.damage.parts.at(-1);
+		expect([label, text]).toEqual(["Martial Arts", "1d6"]);
+		char.comp.setObjectValue("effectsDisabled", effectId, true);
+		const {unarmedStrike, weapons} = char.getDerived();
+		expect([unarmedStrike.attack.total, unarmedStrike.damageDice, weapons[0].damageDice]).toEqual([4, null, "1d4"]);
+		expect(unarmedStrike.damage.partsDisabled).toEqual([expect.objectContaining({effectId, text: "1d6"})]);
 	});
 
 	it("Accepts modifiers", () => {
