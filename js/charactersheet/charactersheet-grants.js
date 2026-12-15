@@ -1,10 +1,14 @@
 import {
 	DEFENSE_PROPS,
+	FOUNDRY_ITEM_KEY_TO_PROPS,
 	MAX_ABILITY_SCORE,
 	ORIGIN__BACKGROUND,
+	ORIGIN__ITEM,
 	ORIGIN__SPECIES,
 	ORIGIN_PREFIX__FEAT,
 	ORIGIN_PREFIX__SUBCLASS,
+	PAGE__CLASS_FEATURE,
+	PAGE__SUBCLASS_FEATURE,
 	PROF_LEVEL__EXPERTISE,
 	PROF_LEVEL__NONE,
 	PROF_LEVEL__PROFICIENT,
@@ -92,6 +96,7 @@ class _CharacterSheetGrantsResolver {
 		this._varsEffects = {};
 		this._fnsExpertise = [];
 		this._featureName = null;
+		this._featureRef = null;
 		this._choices = [];
 	}
 
@@ -107,6 +112,7 @@ class _CharacterSheetGrantsResolver {
 		const {species} = this._resolved;
 		if (species) this._doApplyEffects(CharacterSheetUtil.getEntityKey({prop: "race", ent: species}));
 		this._optionalfeatures.forEach(({uid}) => this._doApplyEffects(`optionalfeature:${DataUtil.proxy.getNormalizedUid("optionalfeature", uid, "optfeature")}`));
+		this._doApplyItemEffects();
 
 		return {
 			classes: this._classes,
@@ -116,6 +122,7 @@ class _CharacterSheetGrantsResolver {
 			resources: Object.values(this._idToResource),
 			itemIdToAbilityMax: this._getItemIdToAbilityMax(),
 			originToName: this._getOriginToName(),
+			originToRef: this._getOriginToRef(),
 			proficiencies: this._proficiencies,
 			feats: this._feats,
 			optionalfeatures: this._optionalfeatures,
@@ -145,11 +152,42 @@ class _CharacterSheetGrantsResolver {
 		Object.assign(this._varsEffects, CharacterSheetFoundry.getScaleVars({scales: this._fnGetFoundryData(key)?.scales || [], level}));
 	}
 
+	_doApplyItemEffects () {
+		this._state.inventory
+			.filter(({id, entity}) => entity.isEquipped && this._resolved.items[id] && (!this._resolved.items[id].reqAttune || entity.isAttuned))
+			.forEach(({id}) => {
+				const ent = this._resolved.items[id];
+				(this._fnGetFoundryData(CharacterSheetUtil.getEntityKey({prop: "item", ent}))?.effects || [])
+					.map(effect => ({
+						...effect,
+						changes: effect.changes.filter(({key}) => !FOUNDRY_ITEM_KEY_TO_PROPS.some(({re, props}) => re.test(key) && props.some(prop => ent[prop] != null))),
+					}))
+					.filter(({changes}) => changes.length)
+					.forEach(effect => {
+						this._idToEffect[effect.id] = effect;
+						if (this._state.effectsDisabled[effect.id]) return;
+						effect.changes
+							.filter(({key, mode}) => ["system.traits.languages.value", "system.traits.languages.custom"].includes(key) && mode === "ADD")
+							.forEach(({value}) => this._proficiencies.push({type: "language", value: value.toLowerCase(), level: PROF_LEVEL__PROFICIENT, origin: ORIGIN__ITEM, feature: ent.name, featureRef: effect.source.ref}));
+					});
+			});
+	}
+
 	_getItemIdToAbilityMax () {
 		return this._state.inventory
 			.map(({id}) => [id, this._resolved.items[id]])
 			.filter(([, ent]) => ent)
 			.mergeMap(([id, ent]) => ({[id]: this._fnGetFoundryData(CharacterSheetUtil.getEntityKey({prop: "item", ent}))?.abilityMax || {}}));
+	}
+
+	_getOriginToRef () {
+		const {background, species} = this._resolved;
+		return {
+			...this._classes.filter(({ent}) => ent).mergeMap(({origin, ent}) => ({[origin]: CharacterSheetUtil.getRef({page: UrlUtil.PG_CLASSES, ent})})),
+			...background ? {[ORIGIN__BACKGROUND]: CharacterSheetUtil.getRef({page: UrlUtil.PG_BACKGROUNDS, ent: background})} : {},
+			...species ? {[ORIGIN__SPECIES]: CharacterSheetUtil.getRef({page: UrlUtil.PG_RACES, ent: species})} : {},
+			...this._feats.filter(({ent}) => ent).mergeMap(({key, ent}) => ({[key]: CharacterSheetUtil.getRef({page: UrlUtil.PG_FEATS, ent})})),
+		};
 	}
 
 	_getOriginToName () {
@@ -237,7 +275,7 @@ class _CharacterSheetGrantsResolver {
 			.filter(it => !["common", "other"].includes(it)) ?? null;
 	}
 
-	_getPtFeature () { return this._featureName ? {feature: this._featureName} : {}; }
+	_getPtFeature () { return this._featureName ? {feature: this._featureName, featureRef: this._featureRef} : {}; }
 
 	_addProficiency ({type, value, origin}) {
 		if (type === "expertise") {
@@ -728,21 +766,23 @@ class _CharacterSheetGrantsResolver {
 					labelPrefix: `${feature.name} (Level ${feature.level})`,
 				};
 
-				this._doWithFeatureName(feature.name, () => {
+				this._doWithFeature(feature, () => {
 					this._doApplyEntityProficiencies({ent: dataOther, ...opts});
 					this._doApplyDefenses({ent: dataOther, ...opts});
 				});
-				this._fnsExpertise.push(() => this._doWithFeatureName(
-					feature.name,
+				this._fnsExpertise.push(() => this._doWithFeature(
+					feature,
 					() => this._doApplyEntityProficiencies({ent: {expertise: this.constructor._getSetsFeature(expertise)}, ...opts}),
 				));
 			});
 	}
 
-	_doWithFeatureName (name, fn) {
-		this._featureName = name;
+	_doWithFeature (feature, fn) {
+		this._featureName = feature.name;
+		this._featureRef = CharacterSheetUtil.getRef({page: feature.subclassShortName ? PAGE__SUBCLASS_FEATURE : PAGE__CLASS_FEATURE, ent: feature});
 		fn();
 		this._featureName = null;
+		this._featureRef = null;
 	}
 
 	_doApplyClass_proficiencies ({prof, origin, keyBase}) {

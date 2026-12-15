@@ -1,5 +1,6 @@
 import {MAX_DEATH_SAVES, MAX_EXHAUSTION} from "./charactersheet-consts.js";
 import {CharacterSheetPlay} from "./charactersheet-play.js";
+import {CharacterSheetUiSources} from "./charactersheet-ui-sources.js";
 import {CharacterSheetUiModuleBase, CharacterSheetUiUtil} from "./charactersheet-ui-util.js";
 import {CharacterSheetUiValue} from "./charactersheet-ui-value.js";
 import {CharacterSheetUtil} from "./charactersheet-util.js";
@@ -212,7 +213,7 @@ export class CharacterSheetUiHeader extends CharacterSheetUiModuleBase {
 
 		this._doIfChanged({
 			ident: "deathSaves",
-			data: [state.deathSavesSuccess, state.deathSavesFailure],
+			data: [state.deathSavesSuccess, state.deathSavesFailure, CharacterSheetUiValue.getRollModeText(derived.deathSave)],
 			fn: () => {
 				this._dispDeathSaves.vee.empty();
 				[
@@ -228,12 +229,31 @@ export class CharacterSheetUiHeader extends CharacterSheetUiModuleBase {
 						})}</div>`
 							.vee.appendTo(this._dispDeathSaves);
 					});
+				const textRollMode = CharacterSheetUiValue.getRollModeText(derived.deathSave);
+				if (textRollMode) veT`<div class="ve-muted ve-small">${textRollMode.qq()}</div>`.vee.appendTo(this._dispDeathSaves);
 			},
 		});
 
 		this._dispProficiencyBonus.vee.txt(UiUtil.intToBonus(derived.proficiencyBonus));
 		this._dispSize.vee.txt(grants.size ? Parser.sizeAbvToFull(grants.size) : "-");
-		this._dispSpeedsOther.vee.txt(derived.speedsOther.join(", "));
+		this._doIfChanged({
+			ident: "speedsOther",
+			data: derived.speedsOther,
+			fn: () => {
+				this._dispSpeedsOther.vee.empty();
+				derived.speedsOther.forEach(({mode, text}, i) => {
+					if (i) this._dispSpeedsOther.append(", ");
+					CharacterSheetUiSources.getBtn({
+						ui: this._ui,
+						ctx,
+						name: `Speed: ${text}`,
+						text,
+						fnGetSources: ctx => ctx.derived.speedsOther.find(it => it.mode === mode)?.sources,
+					})
+						.vee.appendTo(this._dispSpeedsOther);
+				});
+			},
+		});
 
 		this._doIfChanged({
 			ident: "inspiration",

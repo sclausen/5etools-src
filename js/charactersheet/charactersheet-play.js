@@ -50,7 +50,8 @@ export class CharacterSheetPlay {
 		if (taken >= hpCurrent) return [`Concentration on ${concentration} ends at 0 Hit Points.`];
 
 		const dc = Math.min(MAX_CONCENTRATION_DC, Math.max(MIN_CONCENTRATION_DC, Math.floor(amount / 2)));
-		return [`Concentrating on ${concentration}: DC ${dc} Constitution saving throw.`];
+		const ptRollMode = derived.concentration?.rollMode ? ` with ${derived.concentration.rollMode > 0 ? "Advantage" : "Disadvantage"}` : "";
+		return [`Concentrating on ${concentration}: DC ${dc} Constitution saving throw${ptRollMode}.`];
 	}
 
 	/* -------------------------------------------- */

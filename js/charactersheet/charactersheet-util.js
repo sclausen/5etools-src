@@ -68,16 +68,21 @@ export class CharacterSheetUtil {
 			.unique();
 	}
 
-	static getProficiencySources ({grants, type, values}) { return this._getSources({grants, metas: grants.proficiencies, type, values}); }
+	static getProficiencySources ({grants, type, values}) { return this.getProficiencySourceMetas({grants, type, values}).map(it => it.name); }
 
-	static getDefenseSources ({grants, type, values}) { return this._getSources({grants, metas: grants.defenses, type, values}); }
+	static getProficiencySourceMetas ({grants, type, values}) { return this._getSourceMetas({grants, metas: grants.proficiencies, type, values}); }
 
-	static _getSources ({grants, metas, type, values}) {
+	static getDefenseSourceMetas ({grants, type, values}) { return this._getSourceMetas({grants, metas: grants.defenses, type, values}); }
+
+	static _getSourceMetas ({grants, metas, type, values}) {
 		return metas
 			.filter(it => it.type === type && values.includes(it.value))
-			.map(({origin, feature}) => [grants.originToName[origin], feature].filter(Boolean).join(": "))
-			.filter(Boolean)
-			.unique();
+			.map(({origin, feature, featureRef}) => ({
+				name: [grants.originToName[origin], feature].filter(Boolean).join(": "),
+				ref: featureRef || grants.originToRef?.[origin] || null,
+			}))
+			.filter(it => it.name)
+			.filter((it, i, arr) => arr.findIndex(other => other.name === it.name) === i);
 	}
 
 	static isClassOrigin (origin) { return origin === ORIGIN__CLASS || origin.startsWith(`${ORIGIN__CLASS}:`); }

@@ -204,16 +204,25 @@ export class CharacterSheetUiValue {
 		return mode === MODIFIER_MODE__SET ? `Set to ${value}` : UiUtil.intToBonus(value);
 	}
 
+	static getRollModeText ({rollMode, parts}) {
+		if (!rollMode) return null;
+		const sources = parts.filter(it => !it.isDisabled && it.rollMode === rollMode).map(it => it.label).unique();
+		return `${rollMode > 0 ? "Advantage" : "Disadvantage"} (${sources.join(", ")})`;
+	}
+
 	static getTitle (value) {
 		const ptBase = `Base: ${value.base}`;
-		if (!value.isModified) return `${ptBase}. Click to modify.`;
+		const ptRollMode = this.getRollModeText(value);
+		if (!value.isModified) return [`${ptBase}. Click to modify.`, ptRollMode].filter(Boolean).join("\n");
 		return [
 			ptBase,
+			ptRollMode,
 			...value.modifiers.map(it => {
 				const reason = CharacterSheetUtil.getModifierReason(it);
 				return `${this.getModifierDisplay(it)}${reason ? ` (${reason})` : ""}`;
 			}),
 		]
+			.filter(Boolean)
 			.join("\n");
 	}
 
@@ -227,12 +236,14 @@ export class CharacterSheetUiValue {
 			if (!value) return;
 
 			const text = `${fnFormat ? fnFormat(value.total) : value.total}${value.isModified ? "*" : ""}`;
+			const textRollMode = value.rollMode ? (value.rollMode > 0 ? "Adv" : "Dis") : null;
 			const title = this.getTitle(value);
 			btn
 				.vee.txt(text)
 				.vee.attr("title", title)
-				.vee.attr("aria-label", `${name}: ${text}`)
+				.vee.attr("aria-label", `${name}: ${text}${textRollMode ? `, ${this.getRollModeText(value)}` : ""}`)
 				.vee.toggleClass("ve-charsheet__value--modified", value.isModified);
+			if (textRollMode) veT`<span class="ve-charsheet__roll-mode ve-ml-1">${textRollMode}</span>`.vee.appendTo(btn);
 		};
 
 		return {ele: btn, update};

@@ -44,7 +44,10 @@ export class CharacterSheetFoundry {
 
 		dataItems.item.forEach(entry => {
 			const abilityMax = this.getAbilityMax(entry);
-			if (Object.keys(abilityMax).length) out[CharacterSheetUtil.getEntityKey({prop: "item", ent: entry})] = {abilityMax};
+			const key = CharacterSheetUtil.getEntityKey({prop: "item", ent: entry});
+			const source = {name: entry.name, ref: CharacterSheetUtil.getRef({page: UrlUtil.PG_ITEMS, ent: entry})};
+			const effects = this.getEffects(entry).map(({ix, changes}) => ({id: `${key}:${ix}`, source, changes}));
+			if (Object.keys(abilityMax).length || effects.length) out[key] = {abilityMax, effects};
 		});
 
 		return out;

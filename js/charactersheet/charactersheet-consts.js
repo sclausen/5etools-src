@@ -19,6 +19,7 @@ export const PAGE__SUBCLASS_FEATURE = "subclassfeature";
 export const ORIGIN__CLASS = "class";
 export const ORIGIN__BACKGROUND = "background";
 export const ORIGIN__SPECIES = "species";
+export const ORIGIN__ITEM = "item";
 export const ORIGIN_PREFIX__FEAT = "feat:";
 export const ORIGIN_PREFIX__SUBCLASS = "subclass:";
 
@@ -62,6 +63,18 @@ export const SKILL_TO_FOUNDRY = {
 	"stealth": "ste",
 	"survival": "sur",
 };
+
+export const FOUNDRY_ITEM_KEY_TO_PROPS = [
+	{re: /^system\.attributes\.ac\.bonus$/, props: ["bonusAc"]},
+	{re: /^system\.(?:bonuses\.abilities|abilities\.[a-z]{3}\.bonuses)\.save$/, props: ["bonusSavingThrow"]},
+	{re: /^system\.bonuses\.abilities\.check$/, props: ["bonusAbilityCheck"]},
+	{re: /^system\.attributes\.movement\./, props: ["modifySpeed"]},
+	{re: /^system\.traits\.dr\.value$/, props: ["resist"]},
+	{re: /^system\.traits\.di\.value$/, props: ["immune"]},
+	{re: /^system\.traits\.ci\.value$/, props: ["conditionImmune"]},
+	{re: /^system\.bonuses\.[mr]sak\.attack$/, props: ["bonusSpellAttack"]},
+	{re: /^system\.bonuses\.spell\.dc$/, props: ["bonusSpellSaveDc"]},
+];
 
 export const MAX_ATTUNED = 3;
 export const MAX_EXHAUSTION = 6;

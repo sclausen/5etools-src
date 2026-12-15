@@ -1,5 +1,6 @@
 import {KEY__UNARMED_STRIKE, RECHARGE__NONE, RECHARGE__REST_LONG, RECHARGE__REST_SHORT, RECHARGES} from "./charactersheet-consts.js";
 import {CharacterSheetPlay} from "./charactersheet-play.js";
+import {CharacterSheetUiSources} from "./charactersheet-ui-sources.js";
 import {CharacterSheetUiModuleBase, CharacterSheetUiUtil} from "./charactersheet-ui-util.js";
 import {CharacterSheetUiValue} from "./charactersheet-ui-value.js";
 import {CharacterSheetUtil} from "./charactersheet-util.js";
@@ -34,6 +35,7 @@ export class CharacterSheetUiTabActions extends CharacterSheetUiModuleBase {
 		this._dispConditions = veT`<div></div>`;
 		this._dispDefenses = veT`<div></div>`;
 		this._dispProficiencies = veT`<div></div>`;
+		this._dispConcentrationRollMode = veT`<div class="ve-muted ve-small"></div>`;
 
 		const iptConcentration = ComponentUiUtil.getIptStr(this._comp, "concentration", {placeholder: "None"})
 			.vee.attr("aria-label", "Concentrating on");
@@ -42,7 +44,7 @@ export class CharacterSheetUiTabActions extends CharacterSheetUiModuleBase {
 		const btnAddCondition = CharacterSheetUiUtil.getBtnAdd({title: "Add Condition", fnClick: () => this._pHandleClick_addCondition()});
 
 		const bodyConditions = veT`<div>
-			<label class="ve-charsheet__row ve-split-v-center ve-bb-1p ve-mb-0"><div class="ve-mr-2 ve-no-wrap">Concentrating on</div>${iptConcentration}</label>
+			<label class="ve-charsheet__row ve-split-v-center ve-bb-1p ve-mb-0"><div class="ve-mr-2"><div class="ve-no-wrap">Concentrating on</div>${this._dispConcentrationRollMode}</div>${iptConcentration}</label>
 			${this._dispConditions}
 		</div>`;
 
@@ -86,6 +88,8 @@ export class CharacterSheetUiTabActions extends CharacterSheetUiModuleBase {
 	update (ctx) {
 		const {state, derived, grants} = ctx;
 
+		this._dispConcentrationRollMode.vee.txt(CharacterSheetUiValue.getRollModeText(derived.concentration) || "");
+
 		this._doIfChanged({
 			ident: "attacks",
 			data: [
@@ -100,8 +104,8 @@ export class CharacterSheetUiTabActions extends CharacterSheetUiModuleBase {
 
 		this._doIfChanged({ident: "resources", data: [state.resources, derived.resources], fn: () => this._update_resources(ctx)});
 		this._doIfChanged({ident: "conditions", data: state.conditions, fn: () => this._update_conditions(ctx)});
-		this._doIfChanged({ident: "defenses", data: [derived.defenseSources, derived.senses], fn: () => this._update_defenses(ctx)});
-		this._doIfChanged({ident: "proficiencies", data: [grants.proficiencies, grants.originToName], fn: () => this._update_proficiencies(ctx)});
+		this._doIfChanged({ident: "defenses", data: [derived.defenseSources, derived.senses, derived.damageReductions], fn: () => this._update_defenses(ctx)});
+		this._doIfChanged({ident: "proficiencies", data: [grants.proficiencies, grants.originToName, grants.originToRef], fn: () => this._update_proficiencies(ctx)});
 	}
 
 	_getSpells ({spells}) {
@@ -286,36 +290,75 @@ export class CharacterSheetUiTabActions extends CharacterSheetUiModuleBase {
 			});
 	}
 
-	_update_defenses ({derived}) {
-		this._dispDefenses.vee.empty();
-
-		const getPts = types => types
-			.flatMap(type => derived.defenses[type]
-				.map(value => `<span title="${derived.defenseSources[type][value].join(", ").qq()}">${value.uppercaseFirst().qq()}</span>`));
-
-		const rows = [
-			{name: "Resistances", pts: getPts(["resist"])},
-			{name: "Immunities", pts: getPts(["immune", "conditionImmune"])},
-			{name: "Vulnerabilities", pts: getPts(["vulnerable"])},
-			{name: "Senses", pts: derived.senses.map(it => it.qq())},
-		]
-			.filter(it => it.pts.length);
-
-		if (!rows.length) return CharacterSheetUiUtil.getMuted("None").vee.appendTo(this._dispDefenses);
-		rows.forEach(({name, pts}) => CharacterSheetUiUtil.getRow({name, value: pts.join(", ")}).vee.appendTo(this._dispDefenses));
+	_getRowSources ({name, btns}) {
+		const wrp = veT`<div class="ve-text-right"></div>`;
+		btns.forEach((btn, i) => {
+			if (i) wrp.append(", ");
+			btn.vee.appendTo(wrp);
+		});
+		return veT`<div class="ve-charsheet__row ve-split-v-center ve-bb-1p">
+			<div class="ve-mr-2">${name}</div>
+			${wrp}
+		</div>`;
 	}
 
-	_update_proficiencies ({grants}) {
+	_update_defenses (ctx) {
+		const {derived} = ctx;
+		this._dispDefenses.vee.empty();
+
+		const getBtn = ({nameRow, text, fnGetSources}) => CharacterSheetUiSources.getBtn({ui: this._ui, ctx, name: `${nameRow}: ${text}`, text, fnGetSources});
+
+		const getBtnsDefense = ({nameRow, types}) => types
+			.flatMap(type => derived.defenses[type]
+				.map(value => getBtn({nameRow, text: value.uppercaseFirst(), fnGetSources: ctx => ctx.derived.defenseSources[type]?.[value]})));
+
+		const rows = [
+			{name: "Resistances", btns: getBtnsDefense({nameRow: "Resistance", types: ["resist"]})},
+			{name: "Immunities", btns: getBtnsDefense({nameRow: "Immunity", types: ["immune", "conditionImmune"]})},
+			{name: "Vulnerabilities", btns: getBtnsDefense({nameRow: "Vulnerability", types: ["vulnerable"]})},
+			{
+				name: "Damage Reduction",
+				btns: derived.damageReductions
+					.filter(it => !it.source.isDisabled)
+					.map(({text}) => getBtn({
+						nameRow: "Damage Reduction",
+						text,
+						fnGetSources: ctx => ctx.derived.damageReductions.filter(it => it.text === text).map(it => ({...it.source, text: `${it.value}`})),
+					})),
+			},
+			{
+				name: "Senses",
+				btns: derived.senses.map(({sense, text}) => getBtn({nameRow: "Sense", text, fnGetSources: ctx => ctx.derived.senses.find(it => it.sense === sense)?.sources})),
+			},
+		]
+			.filter(it => it.btns.length);
+
+		if (!rows.length) return CharacterSheetUiUtil.getMuted("None").vee.appendTo(this._dispDefenses);
+		rows.forEach(row => this._getRowSources(row).vee.appendTo(this._dispDefenses));
+	}
+
+	_update_proficiencies (ctx) {
+		const {grants} = ctx;
 		this._dispProficiencies.vee.empty();
 
 		Object.entries(this.constructor._PROF_TYPE_TO_DISPLAY)
 			.forEach(([type, name]) => {
-				const pts = grants.proficiencies
+				const btns = grants.proficiencies
 					.filter(it => it.type === type)
 					.map(it => it.value)
 					.unique()
-					.map(value => `<span title="${CharacterSheetUtil.getProficiencySources({grants, type, values: [value]}).join(", ").qq()}">${this._getProficiencyDisplay(value).qq()}</span>`);
-				CharacterSheetUiUtil.getRow({name, value: pts.join(", ") || "-"}).vee.appendTo(this._dispProficiencies);
+					.map(value => {
+						const text = this._getProficiencyDisplay(value);
+						return CharacterSheetUiSources.getBtn({
+							ui: this._ui,
+							ctx,
+							name: `${name}: ${text}`,
+							text,
+							fnGetSources: ctx => CharacterSheetUtil.getProficiencySourceMetas({grants: ctx.grants, type, values: [value]}),
+						});
+					});
+				if (!btns.length) return CharacterSheetUiUtil.getRow({name, value: "-"}).vee.appendTo(this._dispProficiencies);
+				this._getRowSources({name, btns}).vee.appendTo(this._dispProficiencies);
 			});
 	}
 

@@ -82,6 +82,13 @@
 			grid-column: 1 / -1;
 		}
 
+		&__roll-mode {
+			font-size: 0.75em;
+			font-weight: normal;
+			text-transform: uppercase;
+			opacity: 0.75;
+		}
+
 		&__value {
 			padding: 0 2px;
 			background: transparent;
