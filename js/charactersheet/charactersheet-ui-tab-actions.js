@@ -1,4 +1,5 @@
 import {KEY__UNARMED_STRIKE, RECHARGE__NONE, RECHARGE__REST_LONG, RECHARGE__REST_SHORT, RECHARGES} from "./charactersheet-consts.js";
+import {CharacterSheetGrants} from "./charactersheet-grants.js";
 import {CharacterSheetPlay} from "./charactersheet-play.js";
 import {CharacterSheetUiSources} from "./charactersheet-ui-sources.js";
 import {CharacterSheetUiModuleBase, CharacterSheetUiUtil} from "./charactersheet-ui-util.js";
@@ -31,6 +32,8 @@ export class CharacterSheetUiTabActions extends CharacterSheetUiModuleBase {
 
 	render (parent) {
 		this._dispAttacks = veT`<div></div>`;
+		this._dispActivities = veT`<div></div>`;
+		this._dispEffectsActive = veT`<div></div>`;
 		this._dispResources = veT`<div></div>`;
 		this._dispConditions = veT`<div></div>`;
 		this._dispDefenses = veT`<div></div>`;
@@ -38,7 +41,9 @@ export class CharacterSheetUiTabActions extends CharacterSheetUiModuleBase {
 		this._dispConcentrationRollMode = veT`<div class="ve-muted ve-small"></div>`;
 
 		const iptConcentration = ComponentUiUtil.getIptStr(this._comp, "concentration", {placeholder: "None"})
-			.vee.attr("aria-label", "Concentrating on");
+			.vee.attr("aria-label", "Concentrating on")
+			.vee.onn("change", () => this._comp.assign(CharacterSheetPlay.getConcentrationChanged({state: this._comp.state, concentration: iptConcentration.vee.val()})));
+		const btnAddEffect = CharacterSheetUiUtil.getBtnAdd({title: "Activate an Effect", fnClick: () => this._pHandleClick_addEffect()});
 
 		const btnAddResource = CharacterSheetUiUtil.getBtnAdd({title: "Add Resource", fnClick: () => this._pHandleClick_addResource()});
 		const btnAddCondition = CharacterSheetUiUtil.getBtnAdd({title: "Add Condition", fnClick: () => this._pHandleClick_addCondition()});
@@ -50,14 +55,134 @@ export class CharacterSheetUiTabActions extends CharacterSheetUiModuleBase {
 
 		veT`<div class="ve-flex-col ve-h-100 ve-overflow-y-auto">
 			${CharacterSheetUiUtil.getField({title: "Attacks & Damage Spells", body: this._dispAttacks, clazz: "ve-mb-2 ve-no-shrink"})}
+			${CharacterSheetUiUtil.getField({title: "Features & Items", body: this._dispActivities, clazz: "ve-mb-2 ve-no-shrink"})}
 			<div class="ve-charsheet__columns">
 				${CharacterSheetUiUtil.getField({title: "Resources", body: this._dispResources, controls: btnAddResource})}
+				${CharacterSheetUiUtil.getField({title: "Active Effects", body: this._dispEffectsActive, controls: btnAddEffect})}
 				${CharacterSheetUiUtil.getField({title: "Conditions", body: bodyConditions, controls: btnAddCondition})}
 				${CharacterSheetUiUtil.getField({title: "Defenses & Senses", body: this._dispDefenses})}
 				${CharacterSheetUiUtil.getField({title: "Proficiencies & Training", body: this._dispProficiencies})}
 			</div>
 		</div>`
 			.vee.appendTo(parent);
+	}
+
+	static _getEffectDisplayName (effect) { return CharacterSheetGrants.getEffectSwitchableName(effect); }
+
+	async _pHandleClick_addEffect () {
+		const ctx = this._ui.ctx;
+		const values = ctx.effectsSwitchable
+			.filter(it => !ctx.state.effectsActive?.[it.id])
+			.sort((a, b) => SortUtil.ascSortLower(this.constructor._getEffectDisplayName(a), this.constructor._getEffectDisplayName(b)));
+		if (!values.length) return JqueryUtil.doToast({type: "info", content: "None of your features, items or prepared spells has an effect to switch on."});
+
+		const effect = await InputUiUtil.pGetUserEnum({
+			title: "Activate an Effect",
+			values,
+			fnDisplay: it => `${this.constructor._getEffectDisplayName(it)} (${it.durationText})`,
+			isResolveItem: true,
+		});
+		if (!effect) return;
+
+		this._comp.assign(CharacterSheetPlay.getEffectActivated({
+			state: this._comp.state,
+			effect,
+			isConcentration: !!effect.isConcentration,
+			concentrationName: effect.source.name,
+		}));
+	}
+
+	_update_effectsActive (ctx) {
+		const {state, grants} = ctx;
+		this._dispEffectsActive.vee.empty();
+
+		const entries = Object.entries(state.effectsActive || {});
+		if (!entries.length) return CharacterSheetUiUtil.getMuted("None").vee.appendTo(this._dispEffectsActive);
+
+		entries.forEach(([id, {isConcentration}]) => {
+			const effect = ctx.effectsSwitchable.find(it => it.id === id);
+			const source = effect
+				? {name: this.constructor._getEffectDisplayName(effect), ref: effect.source.ref}
+				: grants.effects.find(it => it.id === id)?.source || {name: "Unavailable effect", ref: null};
+			const ptDuration = [effect?.durationText, isConcentration ? "Concentration" : null].filter(Boolean).join(", ");
+
+			veT`<div class="ve-charsheet__row ve-split-v-center ve-bb-1p">
+				<div class="ve-flex-v-center ve-min-w-0">${CharacterSheetUiUtil.getLinkModifierSource(source)}<span class="ve-muted ve-small ve-ml-2">${ptDuration.qq()}</span></div>
+				${CharacterSheetUiUtil.getBtnDelete({title: `End ${source.name}`, fnClick: () => this._comp.assign(CharacterSheetPlay.getEffectEnded({state: this._comp.state, id}))})}
+			</div>`
+				.vee.appendTo(this._dispEffectsActive);
+		});
+	}
+
+	_update_activities (ctx) {
+		const {derived} = ctx;
+		this._dispActivities.vee.empty();
+
+		if (!derived.activities.length) return CharacterSheetUiUtil.getMuted("None").vee.appendTo(this._dispActivities);
+
+		veT`<table class="ve-charsheet__table ve-w-100 stripe-even-table">
+			<thead><tr><th>Name</th><th>Time</th><th>Attack/DC</th><th>Effect</th><th>Range</th><th class="ve-text-right">Uses</th></tr></thead>
+			<tbody>${derived.activities.map(activity => this._getRowActivity({ctx, activity}))}</tbody>
+		</table>`
+			.vee.appendTo(this._dispActivities);
+	}
+
+	static _getRollsDisplay ({rolls, tag, name}) {
+		return rolls
+			.map(({formula, formulaRaw, types}) => {
+				const ptTypes = types.filter(it => it !== "healing").map(it => it.toTitleCase()).join("/");
+				const ptRoll = formula
+					? Renderer.get().render(`{@${tag} ${formula}||${name}}`)
+					: `<span class="ve-muted" title="Could not be worked out from the data. See the feature.">${formulaRaw.qq()}</span>`;
+				return [ptRoll, ptTypes].filter(Boolean).join(" ");
+			})
+			.join(" + ");
+	}
+
+	_getRowActivity ({ctx, activity}) {
+		const {name, source, activationText, condition, rangeText, attack, save, damage, healing, consumes, effectsSwitchable} = activity;
+
+		const ptAttack = [
+			attack != null ? Renderer.get().render(`{@hit ${attack}||${name}}`) : null,
+			save ? `${save.dc != null ? `DC ${save.dc}` : `<span class="ve-muted" title="Could not be worked out from the data. See the feature.">DC -</span>`} ${save.abilities.map(it => it.toUpperCase()).join("/")}` : null,
+		]
+			.filter(Boolean)
+			.join(", ") || "-";
+
+		const ptEffect = [
+			this.constructor._getRollsDisplay({rolls: damage, tag: "damage", name}),
+			healing.length ? `${this.constructor._getRollsDisplay({rolls: healing, tag: "dice", name})} healing` : null,
+		]
+			.filter(Boolean)
+			.join(", ") || "-";
+
+		const metasConsume = consumes
+			.map(({resourceKey, amount}) => ({resource: ctx.derived.resources.find(it => it.key === resourceKey), amount}))
+			.filter(it => it.resource);
+		const resource = metasConsume.find(it => it.amount > 0)?.resource;
+		const ptUse = [
+			...metasConsume.map(({resource, amount}) => amount > 0 ? `spending ${amount} ${resource.name}` : `regaining ${-amount} ${resource.name}`),
+			...effectsSwitchable.map(it => `switching on ${this.constructor._getEffectDisplayName(it)}`),
+		]
+			.join(", ");
+		const btnUse = ptUse
+			? veT`<button class="ve-btn ve-btn-xxs ve-btn-default" title="${`Use ${name}: ${ptUse}`.qq()}" aria-label="${`Use ${name}: ${ptUse}`.qq()}">Use</button>`
+				.vee.onn("click", () => {
+					const activityCur = this._ui.ctx.derived.activities.find(it => it.id === activity.id) || activity;
+					const problem = CharacterSheetPlay.getActivityUseProblem({derived: this._ui.ctx.derived, activity: activityCur});
+					if (problem) return JqueryUtil.doToast({type: "warning", content: problem});
+					this._comp.assign(CharacterSheetPlay.getActivityUsed({state: this._comp.state, derived: this._ui.ctx.derived, activity: activityCur}));
+				})
+			: null;
+
+		return veT`<tr>
+			<td>${CharacterSheetUiUtil.getLinkModifierSource({name, ref: source.ref})}</td>
+			<td ${condition ? `title="${condition.qq()}"` : ""}>${activationText.qq()}${condition ? "*" : ""}</td>
+			<td>${ptAttack}</td>
+			<td>${ptEffect}</td>
+			<td>${(rangeText || "-").qq()}</td>
+			<td><div class="ve-flex-v-center ve-flex-h-right">${resource ? `<span class="ve-muted ve-small ve-mr-1">${resource.max - resource.spent}/${resource.max}</span>` : ""}${btnUse}</div></td>
+		</tr>`;
 	}
 
 	async _pHandleClick_addResource () {
@@ -102,6 +227,8 @@ export class CharacterSheetUiTabActions extends CharacterSheetUiModuleBase {
 		});
 		this._fnsUpdateAttacks.forEach(fn => fn(ctx));
 
+		this._doIfChanged({ident: "activities", data: [derived.activities, derived.resources], fn: () => this._update_activities(ctx)});
+		this._doIfChanged({ident: "effectsActive", data: [state.effectsActive, ctx.effectsSwitchable.map(it => it.id)], fn: () => this._update_effectsActive(ctx)});
 		this._doIfChanged({ident: "resources", data: [state.resources, derived.resources], fn: () => this._update_resources(ctx)});
 		this._doIfChanged({ident: "conditions", data: state.conditions, fn: () => this._update_conditions(ctx)});
 		this._doIfChanged({ident: "defenses", data: [derived.defenseSources, derived.senses, derived.damageReductions], fn: () => this._update_defenses(ctx)});

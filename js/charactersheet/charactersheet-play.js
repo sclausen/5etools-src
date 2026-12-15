@@ -104,6 +104,75 @@ export class CharacterSheetPlay {
 		);
 	}
 
+	static _DURATION_MAX_SHORT_REST = 60 * 60;
+
+	static _getEffectsActiveAfterShortRest ({state}) {
+		const effectsActive = Object.fromEntries(
+			Object.entries(state.effectsActive || {})
+				.filter(([, {durationSeconds}]) => !durationSeconds || durationSeconds > this._DURATION_MAX_SHORT_REST),
+		);
+		const isConcentrationEnded = Object.values(state.effectsActive || {}).some(it => it.isConcentration)
+			&& !Object.values(effectsActive).some(it => it.isConcentration);
+		return {effectsActive, ...isConcentrationEnded ? {concentration: ""} : {}};
+	}
+
+	static _getConcentrationClearedIfEffect ({state}) {
+		return Object.values(state.effectsActive || {}).some(it => it.isConcentration) ? {concentration: ""} : {};
+	}
+
+	static getEffectActivated ({state, effect, isConcentration = false, concentrationName = null}) {
+		const effectsActive = Object.fromEntries(
+			Object.entries(state.effectsActive || {})
+				.filter(([, it]) => !isConcentration || !it.isConcentration),
+		);
+		effectsActive[effect.id] = {
+			key: effect.key,
+			...effect.durationSeconds ? {durationSeconds: effect.durationSeconds} : {},
+			...isConcentration ? {isConcentration: true, nameConcentration: concentrationName} : {},
+		};
+		return {effectsActive, ...isConcentration ? {concentration: concentrationName} : {}};
+	}
+
+	static getEffectEnded ({state, id}) {
+		const meta = state.effectsActive?.[id];
+		const effectsActive = Object.fromEntries(Object.entries(state.effectsActive || {}).filter(([idOther]) => idOther !== id));
+		const isConcentrationEnded = meta?.isConcentration && !Object.values(effectsActive).some(it => it.isConcentration);
+		return {effectsActive, ...isConcentrationEnded ? {concentration: ""} : {}};
+	}
+
+	static getConcentrationChanged ({state, concentration}) {
+		const name = concentration.trim();
+		return {
+			effectsActive: Object.fromEntries(
+				Object.entries(state.effectsActive || {})
+					.filter(([, it]) => !it.isConcentration || (name && it.nameConcentration === name)),
+			),
+		};
+	}
+
+	static getActivityUseProblem ({derived, activity}) {
+		const resourceEmpty = activity.consumes
+			.filter(({amount}) => amount > 0)
+			.map(({resourceKey, amount}) => ({resource: derived.resources.find(it => it.key === resourceKey), amount}))
+			.find(({resource, amount}) => resource && resource.max - resource.spent < amount)?.resource;
+		return resourceEmpty ? `Not enough ${resourceEmpty.name} left.` : null;
+	}
+
+	static getActivityUsed ({state, derived, activity}) {
+		const classResourcesSpent = {...state.classResourcesSpent};
+		activity.consumes.forEach(({resourceKey, amount}) => {
+			const resource = derived.resources.find(it => it.key === resourceKey);
+			if (!resource) return;
+			classResourcesSpent[resourceKey] = Math.max(0, Math.min(resource.max, (classResourcesSpent[resourceKey] ?? resource.spent) + amount));
+		});
+		return {
+			...activity.consumes.length ? {classResourcesSpent} : {},
+			...activity.effectsSwitchable.length
+				? activity.effectsSwitchable.reduce((out, effect) => ({...out, ...this.getEffectActivated({state: {...state, ...out}, effect})}), {})
+				: {},
+		};
+	}
+
 	static getRechargeDisplay ({rechargeShort, isRechargeLong}) {
 		if (rechargeShort === "all") return "Short Rest";
 		if (rechargeShort) return `Long Rest, ${rechargeShort} per Short Rest`;
@@ -118,6 +187,7 @@ export class CharacterSheetPlay {
 		return {
 			resources: this._getResourcesRecharged({state, recharges: [RECHARGE__REST_SHORT]}),
 			classResourcesSpent: this._getClassResourcesAfterShortRest({state, derived}),
+			...this._getEffectsActiveAfterShortRest({state}),
 			pactSlotsSpent: 0,
 			freeCastsSpent: Object.fromEntries(
 				Object.entries(state.freeCastsSpent)
@@ -135,6 +205,8 @@ export class CharacterSheetPlay {
 			pactSlotsSpent: 0,
 			freeCastsSpent: {},
 			classResourcesSpent: {},
+			effectsActive: {},
+			...this._getConcentrationClearedIfEffect({state}),
 			...this._getDeathSavesCleared(),
 			exhaustion: Math.max(0, state.exhaustion - 1),
 			resources: this._getResourcesRecharged({state, recharges: [RECHARGE__REST_SHORT, RECHARGE__REST_LONG]}),

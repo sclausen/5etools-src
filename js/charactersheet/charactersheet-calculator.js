@@ -172,7 +172,7 @@ class _CharacterSheetCalculatorRun {
 		/^system\.attributes\.ac\.(?:bonus|formula)$/,
 		/^system\.attributes\.init\.(?:bonus|roll\.bonus|roll\.mode|total)$/,
 		/^system\.attributes\.(?:death|concentration)\.roll\.mode$/,
-		/^system\.abilities\.[a-z]{3}\.save\.roll\.mode$/,
+		/^system\.abilities\.[a-z]{3}\.(?:save|check)\.roll\.mode$/,
 		/^system\.skills\.[a-z]{3}\.roll\.mode$/,
 		/^system\.attributes\.senses\.(?:ranges\.)?(?:darkvision|blindsight|tremorsense|truesight)$/,
 		/^system\.attributes\.attunement\.max$/,
@@ -182,7 +182,7 @@ class _CharacterSheetCalculatorRun {
 		/^system\.bonuses\.[mr]wak\.attack$/,
 		/^system\.bonuses\.(?:[mr]sak\.attack|spell\.dc)$/,
 		/^system\.traits\.(?:dr|di|ci)\.value$/,
-		/^system\.traits\.languages\.(?:value|custom)$/,
+		/^system\.traits\.languages\.value$/,
 		/^system\.traits\.dm\.amount\.[a-z]+$/,
 	];
 
@@ -303,6 +303,7 @@ class _CharacterSheetCalculatorRun {
 		const saves = Parser.ABIL_ABVS.mergeMap(ab => ({[ab]: this._getSave(ab)}));
 		const skills = Object.entries(Parser.SKILL_TO_ATB_ABV).mergeMap(([skill, ab]) => ({[skill]: this._getSkill({skill, ab})}));
 		const hpMax = this._getHpMax();
+		const resources = CharacterSheetClassResources.getResources({classes: this._grants.classes, state: this._state, defs: this._grants.resources, vars: this._varsEffects});
 
 		return {
 			level: this._level,
@@ -316,7 +317,7 @@ class _CharacterSheetCalculatorRun {
 					...this._getPartsEffectCheck("dex"),
 					...this._getPartsEffect("system.attributes.init.bonus", "system.attributes.init.roll.bonus", "system.attributes.init.total"),
 					...this._getPartsItemBonus("bonusAbilityCheck"),
-					...this._getPartsRollMode("system.attributes.init.roll.mode"),
+					...this._getPartsRollMode("system.attributes.init.roll.mode", "system.abilities.dex.check.roll.mode"),
 				],
 				group: "initiative",
 			}),
@@ -337,7 +338,8 @@ class _CharacterSheetCalculatorRun {
 			senses: this._getSenses(),
 			weapons: this._getWeapons(),
 			unarmedStrike: this._getUnarmedStrike(),
-			resources: CharacterSheetClassResources.getResources({classes: this._grants.classes, state: this._state, defs: this._grants.resources, vars: this._varsEffects}),
+			resources,
+			activities: this._getActivities({resources}),
 			...this._getSpellcastingMeta(),
 			weight: this._getWeight(),
 			attunement: {
@@ -377,7 +379,7 @@ class _CharacterSheetCalculatorRun {
 					this._getPartProficiency(profMeta.profLevel, profMeta),
 					...this._getPartsEffectCheck(ab, skill),
 					...this._getPartsItemBonus("bonusAbilityCheck"),
-					...this._getPartsRollMode(`system.skills.${SKILL_TO_FOUNDRY[skill]}.roll.mode`),
+					...this._getPartsRollMode(`system.skills.${SKILL_TO_FOUNDRY[skill]}.roll.mode`, `system.abilities.${ab}.check.roll.mode`),
 				],
 				group: "skill",
 				key: skill,
@@ -460,6 +462,118 @@ class _CharacterSheetCalculatorRun {
 			.map(({hash, level, ent}) => {
 				const spent = Math.min(level, this._state.hitDiceSpent[hash] || 0);
 				return {classHash: hash, name: ent.name, faces: ent.hd.faces, total: level, spent, remaining: level - spent};
+			});
+	}
+
+	static _ACTIVATION_TO_DISPLAY = {
+		"action": "Action",
+		"bonus": "Bonus Action",
+		"reaction": "Reaction",
+		"special": "Special",
+		"minute": "Minute",
+		"hour": "Hour",
+		"shortRest": "Short Rest",
+		"longRest": "Long Rest",
+		"encounter": "Encounter",
+		"turnStart": "Start of Turn",
+		"day": "Day",
+	};
+
+	_getActivationText ({type, value}) {
+		const name = this.constructor._ACTIVATION_TO_DISPLAY[type] || type.toTitleCase();
+		return value > 1 ? `${value} ${name}s` : name;
+	}
+
+	_getActivityAbility ({activity, ability}) {
+		if (Parser.ABIL_ABVS.includes(ability)) return ability;
+		if (ability === "spellcasting" || activity.attack?.classification === "spell") {
+			return (this._casters.find(it => it.classHash === activity.classHash) || this._casters[0])?.ability ?? null;
+		}
+		if (activity.attack) return activity.attack.value === "ranged" ? "dex" : "str";
+		return null;
+	}
+
+	_getActivityFormula ({formula, vars}) {
+		const withDice = `${formula}`.replace(/(\d)@([a-z]+(?:[-.][a-z]+)*)/gi, (m, number, path) => {
+			const [, faces] = /^\d*d(\d+)$/.exec(`${vars[path] ?? ""}`) || [];
+			return faces ? `${number}d${faces}` : m;
+		});
+		const resolved = withDice.replace(/@([a-z]+(?:[-.][a-z]+)*)/gi, (m, path) => vars[path] ?? m)
+			.replace(/\[[^\]]*\]/g, "")
+			.replace(/\s+/g, " ")
+			.trim();
+		if (!resolved || /[@\]]/.test(resolved)) return null;
+		try {
+			if (!Renderer.dice.lang.getTree3(resolved)) return null;
+		} catch (e) {
+			return null;
+		}
+		const total = /\dd\d/.test(resolved) ? null : CharacterSheetFoundry.getEvaluated({formula: resolved, vars: {}});
+		return total != null ? `${total}` : resolved.replace(/\+\s*-/g, "- ").replace(/ [+-] 0(?![\d.d])/g, "");
+	}
+
+	_isActivityVisible ({visibility, level, className}) {
+		if (!visibility) return true;
+		const levelClass = visibility.identifier
+			? this._grants.classes.find(it => it.ent?.name?.toLowerCase() === visibility.identifier.toLowerCase())?.level ?? level
+			: level;
+		return (visibility.min == null || levelClass >= visibility.min) && (visibility.max == null || levelClass <= visibility.max);
+	}
+
+	_getActivityResource ({consume, resources}) {
+		return resources.find(it => consume.idsResource.includes(it.idDef))
+			|| (consume.name ? resources.find(it => [it.nameConsumed, it.name].some(nameOther => nameOther?.startsWith(consume.name))) : null)
+			|| null;
+	}
+
+	_getActivities ({resources}) {
+		return this._grants.activities
+			.filter(activity => this._isActivityVisible(activity))
+			.map(activity => {
+				const ability = this._getActivityAbility({activity, ability: activity.attack?.ability ?? activity.check?.ability ?? null});
+				const mod = ability ? this._abilities[ability].mod : 0;
+				const vars = {...this._varsEffects, "mod": mod, "level": activity.level, "item.level": activity.level};
+
+				const attackBonus = activity.attack?.bonus ? CharacterSheetFoundry.getEvaluated({formula: activity.attack.bonus, vars}) : 0;
+				const attack = activity.attack && ability && attackBonus != null
+					? mod + this._proficiencyBonus + attackBonus
+					: null;
+
+				const getDc = () => {
+					const {calculation, formula} = activity.save;
+					if (Parser.ABIL_ABVS.includes(calculation)) return 8 + this._proficiencyBonus + this._abilities[calculation].mod;
+					if (calculation === "spellcasting") {
+						const abilityCasting = this._getActivityAbility({activity, ability: "spellcasting"});
+						return abilityCasting ? 8 + this._proficiencyBonus + this._abilities[abilityCasting].mod : null;
+					}
+					return formula ? CharacterSheetFoundry.getEvaluated({formula, vars}) : null;
+				};
+
+				const getRolls = parts => parts
+					.map(({formula, types}) => ({formula: this._getActivityFormula({formula, vars}), formulaRaw: formula, types}))
+					.filter(it => it.formulaRaw);
+
+				return {
+					id: activity.id,
+					name: activity.name && activity.name.toLowerCase() !== activity.source.name.toLowerCase() ? `${activity.source.name}: ${activity.name}` : activity.source.name,
+					source: activity.source,
+					type: activity.type,
+					activationText: this._getActivationText(activity.activation),
+					condition: activity.activation.condition,
+					rangeText: activity.rangeText,
+					ability,
+					attack,
+					save: activity.save ? {abilities: activity.save.abilities, dc: getDc()} : null,
+					damage: getRolls(activity.damage),
+					healing: activity.healing ? getRolls([activity.healing]) : [],
+					consumes: activity.consumes
+						.map(consume => ({resource: this._getActivityResource({consume, resources}), amount: CharacterSheetFoundry.getEvaluated({formula: consume.formula, vars})}))
+						.filter(({resource, amount}) => resource && amount)
+						.map(({resource, amount}) => ({resourceKey: resource.key, amount})),
+					effectsSwitchable: activity.idsEffect
+						.map(id => this._grants.effectsSwitchable.find(it => it.id === id))
+						.filter(Boolean),
+				};
 			});
 	}
 
@@ -886,5 +1000,9 @@ class _CharacterSheetCalculatorRun {
 export class CharacterSheetCalculator {
 	static getDerived ({state, resolved, grants}) {
 		return new _CharacterSheetCalculatorRun({state, resolved, grants}).getDerived();
+	}
+
+	static isEffectUsed ({changes}) {
+		return changes.some(({key}) => _CharacterSheetCalculatorRun._RES_KEYS_EFFECT.some(re => re.test(key)));
 	}
 }

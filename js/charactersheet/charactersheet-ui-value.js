@@ -241,7 +241,7 @@ export class CharacterSheetUiValue {
 			btn
 				.vee.txt(text)
 				.vee.attr("title", title)
-				.vee.attr("aria-label", `${name}: ${text}${textRollMode ? `, ${this.getRollModeText(value)}` : ""}`)
+				.vee.attr("aria-label", `${text ? `${name}: ${text}` : `Modify ${name}, currently ${value.total}`}${textRollMode ? `, ${this.getRollModeText(value)}` : ""}`)
 				.vee.toggleClass("ve-charsheet__value--modified", value.isModified);
 			if (textRollMode) veT`<span class="ve-charsheet__roll-mode ve-ml-1">${textRollMode}</span>`.vee.appendTo(btn);
 		};

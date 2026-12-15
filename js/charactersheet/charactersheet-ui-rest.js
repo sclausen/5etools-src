@@ -156,6 +156,7 @@ class _CharacterSheetUiLongRestModal extends _CharacterSheetUiRestModal {
 					"Regain all spell slots and free casts",
 					this._ui.ctx.derived.resources.length || state.resources.some(({entity}) => entity.recharge !== RECHARGE__NONE) ? "Regain all resources which recharge on a rest" : null,
 					state.exhaustion ? `Reduce Exhaustion to ${state.exhaustion - 1}` : null,
+					Object.keys(state.effectsActive || {}).length ? "End all active effects" : null,
 					"Clear Death Saves",
 				]
 					.filter(Boolean),

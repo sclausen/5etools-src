@@ -93,6 +93,8 @@ class _CharacterSheetGrantsResolver {
 		this._abilityIncreases = [];
 		this._idToEffect = {};
 		this._idToResource = {};
+		this._idToEffectSwitchable = {};
+		this._idToActivity = {};
 		this._varsEffects = {};
 		this._fnsExpertise = [];
 		this._featureName = null;
@@ -113,6 +115,7 @@ class _CharacterSheetGrantsResolver {
 		if (species) this._doApplyEffects(CharacterSheetUtil.getEntityKey({prop: "race", ent: species}));
 		this._optionalfeatures.forEach(({uid}) => this._doApplyEffects(`optionalfeature:${DataUtil.proxy.getNormalizedUid("optionalfeature", uid, "optfeature")}`));
 		this._doApplyItemEffects();
+		this._doApplyEffectsActive();
 
 		return {
 			classes: this._classes,
@@ -120,6 +123,8 @@ class _CharacterSheetGrantsResolver {
 			effects: Object.values(this._idToEffect),
 			varsEffects: this._varsEffects,
 			resources: Object.values(this._idToResource),
+			effectsSwitchable: Object.values(this._idToEffectSwitchable),
+			activities: Object.values(this._idToActivity),
 			itemIdToAbilityMax: this._getItemIdToAbilityMax(),
 			originToName: this._getOriginToName(),
 			originToRef: this._getOriginToRef(),
@@ -137,9 +142,11 @@ class _CharacterSheetGrantsResolver {
 
 	/* -------------------------------------------- */
 
-	_doApplyEffects (key, {classMeta = null} = {}) {
+	_doApplyEffects (key, {classMeta = null, isResourceSkipped = false} = {}) {
 		const data = this._fnGetFoundryData(key);
 		(data?.effects || []).forEach(effect => this._idToEffect[effect.id] = effect);
+		this._doApplySwitchablesAndActivities({data, classMeta});
+		if (isResourceSkipped) return;
 		(data?.resources || []).forEach(resource => this._idToResource[resource.id] = {
 			...resource,
 			classHash: classMeta?.hash ?? null,
@@ -152,14 +159,46 @@ class _CharacterSheetGrantsResolver {
 		Object.assign(this._varsEffects, CharacterSheetFoundry.getScaleVars({scales: this._fnGetFoundryData(key)?.scales || [], level}));
 	}
 
+	_doApplySwitchablesAndActivities ({data, classMeta = null, source = null}) {
+		(data?.effectsSwitchable || []).forEach(effect => this._idToEffectSwitchable[effect.id] = source ? {...effect, source} : effect);
+		(data?.activities || []).forEach(activity => this._idToActivity[activity.id] = {
+			...activity,
+			...source ? {source} : {},
+			classHash: classMeta?.hash ?? null,
+			className: classMeta?.ent?.name ?? null,
+			level: classMeta?.level ?? this._level,
+		});
+	}
+
+	_doApplyEffectsActive () {
+		Object.entries(this._state.effectsActive || {})
+			.forEach(([id, {key}]) => {
+				const effect = this._idToEffectSwitchable[id]
+					|| (key?.startsWith("spell:") ? (this._fnGetFoundryData(key)?.effectsSwitchable || []).find(it => it.id === id) : null);
+				if (!effect) return;
+				this._idToEffect[id] = {id, source: {...effect.source, name: this.constructor.getEffectSwitchableName(effect)}, changes: effect.changes};
+			});
+	}
+
+	static getEffectSwitchableName ({name, source}) {
+		return name && name.toLowerCase() !== source.name.toLowerCase() ? `${source.name}: ${name}` : source.name;
+	}
+
+	_getFoundryDataItem (ent) {
+		return this._fnGetFoundryData(CharacterSheetUtil.getEntityKey({prop: "item", ent}))
+			|| (ent.genericVariant ? this._fnGetFoundryData(CharacterSheetUtil.getEntityKey({prop: "magicvariant", ent: ent.genericVariant})) : null);
+	}
+
 	_doApplyItemEffects () {
 		this._state.inventory
 			.filter(({id, entity}) => entity.isEquipped && this._resolved.items[id] && (!this._resolved.items[id].reqAttune || entity.isAttuned))
-			.forEach(({id}) => {
+			.forEach(({id, entity}) => {
 				const ent = this._resolved.items[id];
-				(this._fnGetFoundryData(CharacterSheetUtil.getEntityKey({prop: "item", ent}))?.effects || [])
+				this._doApplySwitchablesAndActivities({data: this._getFoundryDataItem(ent), source: entity.ref ? {name: ent.name, ref: entity.ref} : null});
+				(this._getFoundryDataItem(ent)?.effects || [])
 					.map(effect => ({
 						...effect,
+						source: {name: ent.name, ref: entity.ref || effect.source.ref},
 						changes: effect.changes.filter(({key}) => !FOUNDRY_ITEM_KEY_TO_PROPS.some(({re, props}) => re.test(key) && props.some(prop => ent[prop] != null))),
 					}))
 					.filter(({changes}) => changes.length)
@@ -167,7 +206,7 @@ class _CharacterSheetGrantsResolver {
 						this._idToEffect[effect.id] = effect;
 						if (this._state.effectsDisabled[effect.id]) return;
 						effect.changes
-							.filter(({key, mode}) => ["system.traits.languages.value", "system.traits.languages.custom"].includes(key) && mode === "ADD")
+							.filter(({key, mode}) => key === "system.traits.languages.value" && mode === "ADD")
 							.forEach(({value}) => this._proficiencies.push({type: "language", value: value.toLowerCase(), level: PROF_LEVEL__PROFICIENT, origin: ORIGIN__ITEM, feature: ent.name, featureRef: effect.source.ref}));
 					});
 			});
@@ -177,7 +216,7 @@ class _CharacterSheetGrantsResolver {
 		return this._state.inventory
 			.map(({id}) => [id, this._resolved.items[id]])
 			.filter(([, ent]) => ent)
-			.mergeMap(([id, ent]) => ({[id]: this._fnGetFoundryData(CharacterSheetUtil.getEntityKey({prop: "item", ent}))?.abilityMax || {}}));
+			.mergeMap(([id, ent]) => ({[id]: this._getFoundryDataItem(ent)?.abilityMax || {}}));
 	}
 
 	_getOriginToRef () {
@@ -753,7 +792,7 @@ class _CharacterSheetGrantsResolver {
 			.filter(feature => feature.level <= level)
 			.forEach(feature => {
 				const key = CharacterSheetUtil.getFeatureKey(feature);
-				if (!feature.consumes) this._doApplyEffects(key, {classMeta: meta});
+				this._doApplyEffects(key, {classMeta: meta, isResourceSkipped: !!feature.consumes});
 				this._doApplyScales({key, level});
 
 				const data = this._fnGetFoundryData(key)?.entryData;
@@ -940,4 +979,6 @@ export class CharacterSheetGrants {
 	static getGrants ({state, resolved, fnGetFeat, fnGetSubclasses, fnGetFoundryData}) {
 		return new _CharacterSheetGrantsResolver({state, resolved, fnGetFeat, fnGetSubclasses, fnGetFoundryData}).getGrants();
 	}
+
+	static getEffectSwitchableName (effect) { return _CharacterSheetGrantsResolver.getEffectSwitchableName(effect); }
 }

@@ -370,14 +370,28 @@ export class CharacterSheetUi extends BaseComponent {
 			this._dataManager.pGetEntitiesByUid(UrlUtil.PG_OPT_FEATURES, grants.optionalfeatures.map(it => it.uid)),
 		]);
 
+		const spells = this._getSpellMetas({state, resolved, grants, derived, spellsByUid});
+
 		return {
 			state,
 			resolved,
 			grants,
 			derived,
 			optionalfeatures,
-			spells: this._getSpellMetas({state, resolved, grants, derived, spellsByUid}),
+			spells,
+			effectsSwitchable: this._getEffectsSwitchable({grants, spells}),
 		};
+	}
+
+	_getEffectsSwitchable ({grants, spells}) {
+		return [
+			...grants.effectsSwitchable,
+			...spells
+				.filter(({ent, isPrepared}) => ent && (ent.level === 0 || isPrepared))
+				.flatMap(({ent}) => (this._dataManager.getFoundryData(CharacterSheetUtil.getEntityKey({prop: "spell", ent}))?.effectsSwitchable || [])
+					.map(effect => ({...effect, isConcentration: !!ent.duration?.some(it => it.concentration)}))),
+		]
+			.filter((it, i, arr) => CharacterSheetCalculator.isEffectUsed(it) && arr.findIndex(other => other.id === it.id) === i);
 	}
 
 	_getSpellMetas ({state, resolved, grants, derived, spellsByUid}) {

@@ -85,6 +85,12 @@ export class CharacterSheetImportValidator {
 		})),
 		proficiencyOverrides: this._getOptional(this._getDict(this._getEnum([PROF_LEVEL__NONE, PROF_LEVEL__PROFICIENT, PROF_LEVEL__EXPERTISE]))),
 		effectsDisabled: this._getOptional(this._getDict(this._isBoolean)),
+		effectsActive: this._getOptional(this._getDict(this._getShape({
+			key: this._isString,
+			durationSeconds: this._getOptional(this._isCount),
+			isConcentration: this._getOptional(this._isBoolean),
+			nameConcentration: this._getOptional(this._isString),
+		}))),
 		acFormula: this._getOptional(this._getEnum(Object.keys(AC_FORMULAS))),
 
 		hpCurrent: this._getOptional(this._isCount),

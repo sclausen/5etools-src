@@ -42,13 +42,14 @@ export class CharacterSheetClassResources {
 						rechargeShort: def?.rechargeShort ?? null,
 						isRechargeLong: def?.isRechargeLong ?? false,
 						idDef: def?.id,
+						nameConsumed,
 					};
 				}));
 
 		const idsCovered = new Set(resourcesTable.map(it => it.idDef));
 
 		return [
-			...resourcesTable.map(({idDef, ...rest}) => rest),
+			...resourcesTable,
 			...defs
 				.filter(it => !idsCovered.has(it.id))
 				.map(def => this._getFromDef({def, vars}))
@@ -69,6 +70,8 @@ export class CharacterSheetClassResources {
 
 		return {
 			key: `resource:${id}`,
+			idDef: id,
+			nameConsumed: name,
 			name: this._getNameDice({name, dice, def: {level}, vars}),
 			className,
 			source,
