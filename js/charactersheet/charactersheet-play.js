@@ -150,6 +150,35 @@ export class CharacterSheetPlay {
 		};
 	}
 
+	static getPruneMeta (ctx) {
+		if (!ctx) return null;
+		return {
+			keysChoice: ctx.grants.choices.map(it => it.key),
+			idsEffect: ctx.grants.effectsSwitchable.map(it => it.id),
+		};
+	}
+
+	static getPruned ({state, ctx, meta}) {
+		if (!meta) return null;
+
+		const keysChoiceNow = new Set(ctx.grants.choices.map(it => it.key));
+		const keysChoiceLost = new Set(meta.keysChoice.filter(it => !keysChoiceNow.has(it)));
+		const idsEffectNow = new Set(ctx.grants.effectsSwitchable.map(it => it.id));
+		const idsEffectLost = new Set(meta.idsEffect.filter(it => !idsEffectNow.has(it)));
+
+		const choices = Object.fromEntries(Object.entries(state.choices).filter(([key]) => !keysChoiceLost.has(key)));
+		const effectsActive = Object.fromEntries(Object.entries(state.effectsActive || {}).filter(([id]) => !idsEffectLost.has(id)));
+
+		const isChangedChoices = Object.keys(choices).length !== Object.keys(state.choices).length;
+		const isChangedEffects = Object.keys(effectsActive).length !== Object.keys(state.effectsActive || {}).length;
+		if (!isChangedChoices && !isChangedEffects) return null;
+
+		return {
+			...isChangedChoices ? {choices} : {},
+			...isChangedEffects ? {effectsActive} : {},
+		};
+	}
+
 	static getActivityUseProblem ({derived, activity}) {
 		const resourceEmpty = activity.consumes
 			.filter(({amount}) => amount > 0)

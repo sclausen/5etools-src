@@ -1,3 +1,4 @@
+import {CharacterSheetPlay} from "./charactersheet-play.js";
 import {CharacterSheetUiModuleBase, CharacterSheetUiUtil} from "./charactersheet-ui-util.js";
 
 export class CharacterSheetBuilderChoices extends CharacterSheetUiModuleBase {
@@ -71,14 +72,19 @@ export class CharacterSheetBuilderChoices extends CharacterSheetUiModuleBase {
 			.filter(it => choice.from == null || choice.from.includes(it));
 	}
 
+	_setChoice (key, values) {
+		this._comp.pruneMeta = CharacterSheetPlay.getPruneMeta(this._ui.ctx);
+		this._comp.setChoice(key, values);
+	}
+
 	_doToggle ({choice, value}) {
 		const selected = this._getSelectedCurrent({choice});
-		if (selected.includes(value)) return this._comp.setChoice(choice.key, selected.filter(it => it !== value));
-		if (choice.count === 1) return this._comp.setChoice(choice.key, [value]);
+		if (selected.includes(value)) return this._setChoice(choice.key, selected.filter(it => it !== value));
+		if (choice.count === 1) return this._setChoice(choice.key, [value]);
 		if (selected.length >= choice.count) {
 			return JqueryUtil.doToast({type: "warning", content: `You can choose ${choice.count}. Remove a selection first.`});
 		}
-		this._comp.setChoice(choice.key, [...selected, value]);
+		this._setChoice(choice.key, [...selected, value]);
 	}
 
 	_getEleControls_buttons ({ctx, choice}) {
@@ -120,7 +126,7 @@ export class CharacterSheetBuilderChoices extends CharacterSheetUiModuleBase {
 	_getEleControls_freeText ({choice}) {
 		const ipt = veT`<input class="ve-form-control ve-input-xs" placeholder="Separate with commas" aria-label="${choice.label.qq()}">`
 			.vee.val(choice.selected.join(", "))
-			.vee.onn("change", () => this._comp.setChoice(choice.key, ipt.vee.val().split(",").map(it => it.trim().toLowerCase()).filter(Boolean)));
+			.vee.onn("change", () => this._setChoice(choice.key, ipt.vee.val().split(",").map(it => it.trim().toLowerCase()).filter(Boolean)));
 		return ipt;
 	}
 
@@ -130,11 +136,11 @@ export class CharacterSheetBuilderChoices extends CharacterSheetUiModuleBase {
 				const values = (await this._pGetUserRefs({choice})).map(({name, source}) => `${name}|${source}`.toLowerCase());
 				if (!values.length) return;
 
-				if (choice.count === 1) return this._comp.setChoice(choice.key, values.slice(0, 1));
+				if (choice.count === 1) return this._setChoice(choice.key, values.slice(0, 1));
 
 				const nxt = [...this._getSelectedCurrent({choice}), ...values].unique();
 				if (nxt.length > choice.count) JqueryUtil.doToast({type: "warning", content: `You can choose ${choice.count}. Additional selections were ignored.`});
-				this._comp.setChoice(choice.key, nxt.slice(0, choice.count));
+				this._setChoice(choice.key, nxt.slice(0, choice.count));
 			});
 
 		const btnsSuggestion = (choice.suggestions || [])

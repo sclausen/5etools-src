@@ -3,6 +3,8 @@ import {CharacterSheetBuilderChoices, CharacterSheetBuilderStepBase} from "./cha
 import {CharacterSheetBuilderLevels} from "./charactersheet-builder-levels.js";
 import {CharacterSheetBuilderEquipment} from "./charactersheet-builder-equipment.js";
 import {CharacterSheetLevels} from "./charactersheet-levels.js";
+import {CharacterSheetPlay} from "./charactersheet-play.js";
+import {CharacterSheetStartingEquipment} from "./charactersheet-startingequipment.js";
 import {CharacterSheetUtil} from "./charactersheet-util.js";
 import {CharacterSheetUiTabFeatures} from "./charactersheet-ui-tab-features.js";
 import {CharacterSheetUiUtil} from "./charactersheet-ui-util.js";
@@ -54,7 +56,7 @@ class _CharacterSheetBuilderStepOrigin extends CharacterSheetBuilderStepBase {
 		const btnChoose = veT`<button class="ve-btn ve-btn-xs ve-btn-primary">Choose ${this.constructor.NAME}...</button>`
 			.vee.onn("click", async () => {
 				const ref = await this._pGetUserRef();
-				if (ref) this._setRef(ref);
+				if (ref) this._doSwap(ref);
 			});
 		veT`<div class="ve-flex-v-center ve-mb-3">${this._dispSelected}${btnChoose}</div>`.vee.appendTo(wrp);
 
@@ -75,6 +77,17 @@ class _CharacterSheetBuilderStepOrigin extends CharacterSheetBuilderStepBase {
 	}
 
 	_renderExtra (wrp) {}
+
+	_doSwap (ref) {
+		if (this._getRef(this._comp.state)?.hash === ref.hash) return;
+
+		this._comp.pruneMeta = CharacterSheetPlay.getPruneMeta(this._ui.ctx);
+
+		const record = this._isEquipment ? CharacterSheetStartingEquipment.getRecord({state: this._comp.state, origin: this._origin}) : null;
+		if (record && record.hash !== ref.hash) CharacterSheetStartingEquipment.doRemove({comp: this._comp, origin: this._origin});
+
+		this._setRef(ref);
+	}
 
 	update (ctx) {
 		const ref = this._getRef(ctx.state);

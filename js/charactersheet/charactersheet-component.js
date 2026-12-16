@@ -4,6 +4,8 @@ import {CharacterSheetUtil} from "./charactersheet-util.js";
 export class CharacterSheetComponent extends BaseComponent {
 	static getDefaultState () { return new this()._getState(); }
 
+	pruneMeta = null;
+
 	get state () { return this._state; }
 
 	assign (toAssign) { this._proxyAssignSimple("state", toAssign); }

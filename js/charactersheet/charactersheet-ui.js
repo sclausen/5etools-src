@@ -344,6 +344,10 @@ export class CharacterSheetUi extends BaseComponent {
 		const ctx = await this.pGetCtx(comp);
 		if (token !== this._updateToken) return;
 
+		const pruned = CharacterSheetPlay.getPruned({state: comp.state, ctx, meta: comp.pruneMeta});
+		comp.pruneMeta = null;
+		if (pruned) return comp.assign(pruned);
+
 		this._ctx = ctx;
 		this._doUpdateToolbar();
 		CharacterSheetUiFocus.doKeepFocus(() => {
