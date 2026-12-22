@@ -81,7 +81,7 @@ class _CharacterSheetUiValueModal {
 
 		sel.vee.onn("change", async () => {
 			if (sel.value !== this.constructor._VALUE_PICK_SPELL) return;
-			const [ref] = await this._ui.pickers.pGetUserSpells();
+			const [ref] = await this._ui.pickers.pGetUserSpells() || [];
 			setPicked(ref ? CharacterSheetModifierSources.getSource({ref}) : null);
 		});
 

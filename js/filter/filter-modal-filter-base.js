@@ -270,7 +270,7 @@ export class ModalFilterBase {
 			this.doApplyFilterExpression(filterExpression);
 
 			this._filterCache.btnConfirm.vee.off("click").vee.onn("click", async () => {
-				const checked = this._filterCache.list.visibleItems.filter(it => it.data.cbSel.checked);
+				const checked = this._getItemsConfirmed();
 				resolve(checked);
 
 				doClose(true);
@@ -287,6 +287,8 @@ export class ModalFilterBase {
 			await UiUtil.pDoForceFocus(this._filterCache.iptSearch[0]);
 		});
 	}
+
+	_getItemsConfirmed () { return this._filterCache.list.visibleItems.filter(it => it.data.cbSel.checked); }
 
 	async _pGetShowModal (resolve) {
 		const {eleModalInner, doClose} = await UiUtil.pGetShowModal({

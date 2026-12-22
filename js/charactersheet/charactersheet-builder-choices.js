@@ -1,4 +1,5 @@
 import {CharacterSheetPlay} from "./charactersheet-play.js";
+import {PROF_LEVEL__PROFICIENT} from "./charactersheet-consts.js";
 import {CharacterSheetUiModuleBase, CharacterSheetUiUtil} from "./charactersheet-ui-util.js";
 
 export class CharacterSheetBuilderChoices extends CharacterSheetUiModuleBase {
@@ -29,7 +30,10 @@ export class CharacterSheetBuilderChoices extends CharacterSheetUiModuleBase {
 
 	update (ctx) {
 		const choices = this._getChoices(ctx);
-		const known = ctx.grants.proficiencies.map(it => [it.type, it.value, it.origin]);
+		const known = [
+			...ctx.grants.proficiencies.map(it => [it.type, it.value, it.origin]),
+			...ctx.spells.map(it => [it.uid, it.sourceName]),
+		];
 
 		this._doIfChanged({
 			ident: "choices",
@@ -62,9 +66,26 @@ export class CharacterSheetBuilderChoices extends CharacterSheetUiModuleBase {
 
 	_getDisplay ({choice, value}) { return choice.displays?.[value] ?? value.split("|")[0].toTitleCase(); }
 
-	_isKnown ({ctx, choice, value}) {
-		return ctx.grants.proficiencies
-			.some(it => it.value === value && it.origin !== choice.origin && choice.type.toLowerCase().includes(it.type));
+	_getPtKnown ({ctx, choice, value}) {
+		if (choice.type === "spell") {
+			if (choice.selected.includes(value)) return "";
+			const sourceNames = ctx.spells.filter(it => it.uid === value).map(it => it.sourceName).unique();
+			return sourceNames.length ? ` (known: ${sourceNames.join(", ").qq()})` : "";
+		}
+
+		const proficiencies = ctx.grants.proficiencies
+			.filter(it => it.value === value && choice.type.toLowerCase().includes(it.type));
+		// If selected, one of the proficiencies is from this choice
+		const isKnown = choice.selected.includes(value)
+			? proficiencies.filter(it => it.level === PROF_LEVEL__PROFICIENT).length > 1
+			: proficiencies.length;
+		return isKnown ? " (known)" : "";
+	}
+
+	/** Lock known values, unless too few others remain to complete the choice. */
+	_getValuesLocked ({ctx, choice}) {
+		const locked = choice.from.filter(value => !choice.selected.includes(value) && this._getPtKnown({ctx, choice, value}));
+		return new Set(choice.from.length - locked.length >= choice.count ? locked : []);
 	}
 
 	_getSelectedCurrent ({choice}) {
@@ -88,12 +109,13 @@ export class CharacterSheetBuilderChoices extends CharacterSheetUiModuleBase {
 	}
 
 	_getEleControls_buttons ({ctx, choice}) {
+		const locked = this._getValuesLocked({ctx, choice});
 		const btns = choice.from
 			.map(value => {
 				const isActive = choice.selected.includes(value);
-				const isKnown = this._isKnown({ctx, choice, value});
+				const ptKnown = this._getPtKnown({ctx, choice, value});
 				const display = this._getDisplay({choice, value}).qq();
-				return veT`<button class="ve-btn ve-btn-xs ve-btn-default ve-mr-1 ve-mb-1 ${isActive ? "ve-active" : ""}" aria-pressed="${isActive}" ${isKnown ? `title="Already known from another source"` : ""}>${display}${isKnown ? " (known)" : ""}</button>`
+				return veT`<button class="ve-btn ve-btn-xs ve-btn-default ve-mr-1 ve-mb-1 ${isActive ? "ve-active" : ""}" aria-pressed="${isActive}" ${ptKnown ? `title="Already known from another source"` : ""} ${locked.has(value) ? "disabled" : ""}>${display}${ptKnown}</button>`
 					.vee.onn("click", () => this._doToggle({choice, value}));
 			});
 		return veT`<div class="ve-flex ve-flex-wrap">${btns}</div>`;
@@ -110,9 +132,10 @@ export class CharacterSheetBuilderChoices extends CharacterSheetUiModuleBase {
 	}
 
 	_getEleControls_select ({ctx, choice}) {
+		const locked = this._getValuesLocked({ctx, choice});
 		const options = choice.from
 			.filter(value => !choice.selected.includes(value))
-			.map(value => `<option value="${value.qq()}">${this._getDisplay({choice, value}).qq()}${this._isKnown({ctx, choice, value}) ? " (known)" : ""}</option>`);
+			.map(value => `<option value="${value.qq()}" ${locked.has(value) ? "disabled" : ""}>${this._getDisplay({choice, value}).qq()}${this._getPtKnown({ctx, choice, value})}</option>`);
 
 		const sel = veT`<select class="ve-form-control ve-input-xs ve-w-200p ve-mb-1" aria-label="${choice.label.qq()}"><option value="">Choose...</option>${options}</select>`
 			.vee.onn("change", () => {
@@ -133,7 +156,11 @@ export class CharacterSheetBuilderChoices extends CharacterSheetUiModuleBase {
 	_getEleControls_picker ({choice}) {
 		const btn = veT`<button class="ve-btn ve-btn-xs ve-btn-primary ve-mb-1">Choose...</button>`
 			.vee.onn("click", async () => {
-				const values = (await this._pGetUserRefs({choice})).map(({name, source}) => `${name}|${source}`.toLowerCase());
+				const refs = await this._pGetUserRefs({choice});
+				if (!refs) return;
+
+				const values = refs.map(({name, source}) => `${name}|${source}`.toLowerCase());
+				if (choice.type === "spell") return this._doSetSelected({choice, values});
 				if (!values.length) return;
 
 				if (choice.count === 1) return this._setChoice(choice.key, values.slice(0, 1));
@@ -151,10 +178,27 @@ export class CharacterSheetBuilderChoices extends CharacterSheetUiModuleBase {
 		return veT`<div class="ve-flex ve-flex-wrap">${this._getEleChips({choice})}${btnsSuggestion}${btn}</div>`;
 	}
 
+	/** Set the complete selection, preferring new values where only one is allowed. */
+	_doSetSelected ({choice, values}) {
+		const selected = this._getSelectedCurrent({choice});
+		const kept = selected.filter(it => values.includes(it));
+		const added = values.filter(it => !selected.includes(it));
+
+		const nxt = choice.count === 1 ? [...added, ...kept] : [...kept, ...added];
+		if (kept.length + added.length > choice.count && (choice.count > 1 || added.length > 1)) {
+			JqueryUtil.doToast({type: "warning", content: `You can choose ${choice.count}. Additional selections were ignored.`});
+		}
+		this._comp.setChoice(choice.key, nxt.slice(0, choice.count));
+	}
+
 	async _pGetUserRefs ({choice}) {
-		const {pickers} = this._ui;
+		const {pickers, dataManager} = this._ui;
 		switch (choice.type) {
-			case "spell": return pickers.pGetUserSpells({filterExpression: choice.filterExpression});
+			case "spell": return pickers.pGetUserSpells({
+				filterExpression: choice.filterExpression,
+				spellsKnown: this._ui.ctx.spells,
+				refsSelected: this._getSelectedCurrent({choice}).map(uid => dataManager.getRefByUid(UrlUtil.PG_SPELLS, uid)),
+			});
 			case "feat": return pickers.pGetUserFeats({categories: choice.categories});
 			case "optionalfeature": return pickers.pGetUserOptionalfeatures({featureTypes: choice.featureTypes});
 			case "mastery": return pickers.pGetUserItems({filterExpression: this.constructor._FILTER_WEAPONS});

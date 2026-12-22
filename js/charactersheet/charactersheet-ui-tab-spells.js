@@ -32,7 +32,7 @@ export class CharacterSheetUiTabSpells extends CharacterSheetUiModuleBase {
 
 	async _pHandleClick_addSpell () {
 		const comp = this._comp;
-		const {casters} = this._ui.ctx.derived;
+		const {spells: spellsKnown, derived: {casters}} = this._ui.ctx;
 
 		const ixCaster = casters.length <= 1
 			? 0
@@ -40,16 +40,33 @@ export class CharacterSheetUiTabSpells extends CharacterSheetUiModuleBase {
 				title: "Add Spells To",
 				values: [...casters.map(it => it.name), "Custom"],
 				fnDisplay: it => it,
-				default: casters[0].name,
+				default: 0,
 			});
 		if (ixCaster == null) return;
 		const caster = casters[ixCaster];
 
-		const refs = await this._ui.pickers.pGetUserSpells({filterExpression: caster ? `class=${caster.spellListName}` : null});
-		this.constructor.doAddSpells({comp, refs, classHash: caster?.classHash});
+		const spells = spellsKnown.filter(it => !it.isGranted && it.sourceKey === (caster?.origin ?? SOURCE_KEY__CUSTOM));
+		const refs = await this._ui.pickers.pGetUserSpells({
+			filterExpression: caster ? `class=${caster.spellListName}` : null,
+			spellsKnown,
+			refsSelected: spells.map(it => it.ref),
+		});
+		this.constructor.doSetSpells({comp, spells, refs, classHash: caster?.classHash});
 	}
 
-	static doAddSpells ({comp, refs, classHash = null}) {
+	/**
+	 * @param comp
+	 * @param spells The previous selection, as spell metas.
+	 * @param refs The new selection, or `null` if the user cancelled.
+	 * @param [classHash]
+	 */
+	static doSetSpells ({comp, spells, refs, classHash = null}) {
+		if (!refs) return;
+
+		spells
+			.filter(({ref}) => !refs.some(it => it.hash === ref.hash))
+			.forEach(({id}) => comp.removeCollectionItem("spells", id));
+
 		const sourceKey = classHash ? ORIGIN__CLASS : SOURCE_KEY__CUSTOM;
 		refs
 			.filter(ref => !comp.state.spells.some(({entity}) => entity.sourceKey === sourceKey && entity.classHash === classHash && entity.ref.hash === ref.hash))

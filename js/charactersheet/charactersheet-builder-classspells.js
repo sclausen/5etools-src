@@ -69,8 +69,8 @@ export class CharacterSheetBuilderClassSpells extends CharacterSheetUiModuleBase
 		const btnAdd = veT`<button class="ve-btn ve-btn-xs ve-btn-primary ve-mb-1">Choose...</button>`
 			.vee.onn("click", async () => {
 				const comp = this._comp;
-				const refs = await this._ui.pickers.pGetUserSpells({filterExpression});
-				CharacterSheetUiTabSpells.doAddSpells({comp, refs, classHash});
+				const refs = await this._ui.pickers.pGetUserSpells({filterExpression, spellsKnown: this._ui.ctx.spells, refsSelected: spells.map(it => it.ref)});
+				CharacterSheetUiTabSpells.doSetSpells({comp, spells, refs, classHash});
 			});
 
 		return veT`<div class="ve-charsheet__choice ve-mb-2 ${count.max != null && count.current < count.max ? "ve-charsheet__choice--open" : ""}">
