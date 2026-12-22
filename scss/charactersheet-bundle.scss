@@ -4,6 +4,7 @@
 @use "includes/statgen--night";
 @use "includes/charactersheet";
 @use "includes/charactersheet--night";
+@use "includes/charactersheet-print";
 
 @layer vetools {
 	@media screen and (width <= #{vars.$width-screen-md}) {

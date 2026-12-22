@@ -179,7 +179,7 @@ class _CharacterSheetCalculatorRun {
 		/^system\.bonuses\.abilities\.(?:check|skill|save)$/,
 		/^system\.abilities\.[a-z]{3}\.(?:bonuses\.(?:check|save)|save\.roll\.bonus)$/,
 		/^system\.skills\.[a-z]{3}\.bonuses\.check$/,
-		/^system\.bonuses\.[mr]wak\.attack$/,
+		/^system\.bonuses\.[mr]wak\.(?:attack|damage)$/,
 		/^system\.bonuses\.(?:[mr]sak\.attack|spell\.dc)$/,
 		/^system\.traits\.(?:dr|di|ci)\.value$/,
 		/^system\.traits\.languages\.value$/,
@@ -493,22 +493,43 @@ class _CharacterSheetCalculatorRun {
 		return null;
 	}
 
+	/** e.g. "(1 + 2)d8" to "3d8" */
+	static _getWithDiceCountsEvaluated (formula) {
+		for (let ixEnd = formula.search(/\)d\d/); ~ixEnd; ixEnd = formula.search(/\)d\d/)) {
+			let ixStart = ixEnd;
+			for (let depth = 1; depth && ixStart > 0;) {
+				const char = formula[--ixStart];
+				if (char === ")") ++depth;
+				else if (char === "(") --depth;
+			}
+			// Include a function name, as in "floor(5 / 2)d8"
+			while (/[a-z]/i.test(formula[ixStart - 1] || "")) --ixStart;
+
+			const count = CharacterSheetFoundry.getEvaluated({formula: formula.slice(ixStart, ixEnd + 1), vars: {}});
+			if (count == null) return formula;
+			formula = `${formula.slice(0, ixStart)}${count}${formula.slice(ixEnd + 1)}`;
+		}
+		return formula;
+	}
+
 	_getActivityFormula ({formula, vars}) {
 		const withDice = `${formula}`.replace(/(\d)@([a-z]+(?:[-.][a-z]+)*)/gi, (m, number, path) => {
 			const [, faces] = /^\d*d(\d+)$/.exec(`${vars[path] ?? ""}`) || [];
 			return faces ? `${number}d${faces}` : m;
 		});
-		const resolved = withDice.replace(/@([a-z]+(?:[-.][a-z]+)*)/gi, (m, path) => vars[path] ?? m)
-			.replace(/\[[^\]]*\]/g, "")
-			.replace(/\s+/g, " ")
-			.trim();
+		const resolved = this.constructor._getWithDiceCountsEvaluated(
+			withDice.replace(/@([a-z]+(?:[-.][a-z]+)*)/gi, (m, path) => vars[path] ?? m)
+				.replace(/\[[^\]]*\]/g, "")
+				.replace(/\s+/g, " ")
+				.trim(),
+		);
 		if (!resolved || /[@\]]/.test(resolved)) return null;
 		try {
 			if (!Renderer.dice.lang.getTree3(resolved)) return null;
 		} catch (e) {
 			return null;
 		}
-		const total = /\dd\d/.test(resolved) ? null : CharacterSheetFoundry.getEvaluated({formula: resolved, vars: {}});
+		const total = /d\d/.test(resolved) ? null : CharacterSheetFoundry.getEvaluated({formula: resolved, vars: {}});
 		return total != null ? `${total}` : resolved.replace(/\+\s*-/g, "- ").replace(/ [+-] 0(?![\d.d])/g, "");
 	}
 
@@ -762,9 +783,41 @@ class _CharacterSheetCalculatorRun {
 		return abs.reduce((a, b) => this._abilities[b].mod > this._abilities[a].mod ? b : a);
 	}
 
+	/**
+	 * Conditions which the rules put on a damage bonus, but which the Foundry data does not contain.
+	 * `ent` is null for Unarmed Strikes.
+	 */
+	static _EFFECT_NAME_TO_FN_IS_DAMAGE = {
+		"rage": ({ability}) => ability === "str",
+		// ponytail: ignores other wielded weapons, and also adds to two-handed Versatile damage; can be unticked
+		"dueling": ({ent, propertyAbvs}) => !!ent && !propertyAbvs.includes(Parser.ITM_PROP_ABV__TWO_HANDED),
+		"bracers of archery": ({ent}) => !!ent && ["longbow", "shortbow"].includes(this._getBaseItemName(ent)),
+	};
+
+	/** @return Flat bonuses as `parts`, and extra dice, which cannot be summed, as `dice`. */
+	_getDamageBonusMeta ({ability, isRanged = false, ent = null, propertyAbvs = []}) {
+		const metas = this._getEffectChanges(isRanged ? "system.bonuses.rwak.damage" : "system.bonuses.mwak.damage")
+			.filter(({mode}) => mode === "ADD")
+			// Item bonuses are for attacks made with items
+			.filter(({source}) => ent || source.ref?.page !== UrlUtil.PG_ITEMS)
+			.filter(({source}) => this.constructor._EFFECT_NAME_TO_FN_IS_DAMAGE[source.name.toLowerCase()]?.({ability, ent, propertyAbvs}) ?? true)
+			.map(({mode, valueRaw, value, ...part}) => {
+				const [, formula, type = null] = /^([^[]*)(?:\[([^\]]*)\])?$/.exec(valueRaw) || [];
+				const dice = formula ? CharacterSheetFoundry.getDice({formula, vars: this._varsEffects}) : null;
+				return {part: {...part, value: value ?? 0, ...dice ? {text: dice} : {}}, dice, type};
+			})
+			.filter(({part, dice}) => part.value || dice);
+
+		return {
+			parts: metas.map(it => it.part),
+			dice: metas.filter(({part, dice}) => dice && !part.isDisabled).map(({dice, type}) => ({dice, type})),
+		};
+	}
+
 	_getUnarmedStrike () {
 		const {isFinesse, dice, partsAttack, partsDamage} = this._getWeaponEffectMeta({category: "simpleM", properties: []});
 		const ability = isFinesse ? this._getAbilityHighest("str", "dex") : "str";
+		const damageBonusMeta = this._getDamageBonusMeta({ability});
 
 		return {
 			id: KEY__UNARMED_STRIKE,
@@ -777,13 +830,14 @@ class _CharacterSheetCalculatorRun {
 				isGrouped: true,
 			}),
 			damage: this._getValue({
-				parts: [this._getPartAbility(ability), dice ? null : {label: "Unarmed Strike", value: 1}, ...partsDamage],
+				parts: [this._getPartAbility(ability), dice ? null : {label: "Unarmed Strike", value: 1}, ...partsDamage, ...damageBonusMeta.parts],
 				group: "weaponDamage",
 				key: KEY__UNARMED_STRIKE,
 				isGrouped: true,
 			}),
 			damageDice: dice,
 			damageDiceVersatile: null,
+			damageDiceBonus: damageBonusMeta.dice,
 			damageType: "B",
 			range: "5 ft.",
 			mastery: null,
@@ -808,6 +862,7 @@ class _CharacterSheetCalculatorRun {
 				const ability = isFinesse
 					? this._getAbilityHighest("str", "dex")
 					: isRanged ? "dex" : "str";
+				const damageBonusMeta = this._getDamageBonusMeta({ability, isRanged, ent, propertyAbvs});
 				const {_getDiceAverage: getAverage} = this.constructor;
 				const isDiceReplaced = !!weaponEffectMeta.dice && getAverage(weaponEffectMeta.dice) >= getAverage(ent.dmg1);
 				const isVersatileBetter = ent.dmg2 && (!isDiceReplaced || getAverage(ent.dmg2) > getAverage(weaponEffectMeta.dice));
@@ -833,13 +888,14 @@ class _CharacterSheetCalculatorRun {
 						isGrouped: true,
 					}),
 					damage: this._getValue({
-						parts: [this._getPartAbility(ability), ...getPartsBonus(["bonusWeapon", "bonusWeaponDamage"]), ...weaponEffectMeta.partsDamage.filter(it => isDiceReplaced || it.isDisabled)],
+						parts: [this._getPartAbility(ability), ...getPartsBonus(["bonusWeapon", "bonusWeaponDamage"]), ...weaponEffectMeta.partsDamage.filter(it => isDiceReplaced || it.isDisabled), ...damageBonusMeta.parts],
 						group: "weaponDamage",
 						key: id,
 						isGrouped: true,
 					}),
 					damageDice: isDiceReplaced ? weaponEffectMeta.dice : ent.dmg1,
 					damageDiceVersatile: isVersatileBetter ? ent.dmg2 : null,
+					damageDiceBonus: damageBonusMeta.dice,
 					damageType: ent.dmgType ?? null,
 					range: ent.range ? `${ent.range} ft.` : propertyAbvs.includes(Parser.ITM_PROP_ABV__REACH) ? "10 ft." : "5 ft.",
 					mastery: ent.mastery?.length ? (ent.mastery[0].uid || ent.mastery[0]).split("|")[0] : null,

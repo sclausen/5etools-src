@@ -332,7 +332,7 @@ export class CharacterSheetFoundry {
 
 	static getEvaluated ({formula, vars}) {
 		const resolved = this._getResolved({formula, vars});
-		if (/[@[\]]|\dd\d/.test(resolved) || !/\d/.test(resolved)) return null;
+		if (/[@[\]]|d\d/.test(resolved) || !/\d/.test(resolved)) return null;
 
 		const value = Renderer.dice.lang.getTree3(resolved)?.tree?.evl({});
 		return Number.isFinite(value) ? value : null;

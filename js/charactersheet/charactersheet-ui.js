@@ -8,6 +8,7 @@ import {CharacterSheetUiAbilities} from "./charactersheet-ui-abilities.js";
 import {CharacterSheetUiFocus} from "./charactersheet-ui-focus.js";
 import {CharacterSheetUiHeader} from "./charactersheet-ui-header.js";
 import {CharacterSheetUiLevelUp} from "./charactersheet-ui-levelup.js";
+import {CharacterSheetUiPrint} from "./charactersheet-ui-print.js";
 import {CharacterSheetUiRest} from "./charactersheet-ui-rest.js";
 import {CharacterSheetUiTabActions} from "./charactersheet-ui-tab-actions.js";
 import {CharacterSheetUiTabCharacter} from "./charactersheet-ui-tab-character.js";
@@ -115,6 +116,9 @@ export class CharacterSheetUi extends BaseComponent {
 		const btnExport = veT`<button class="ve-btn ve-btn-xs ve-btn-default" title="Save Character to File" aria-label="Save Character to File"><span class="glyphicon glyphicon-download"></span></button>`
 			.vee.onn("click", () => this._doExport());
 
+		const btnPrint = veT`<button class="ve-btn ve-btn-xs ve-btn-default" title="Print Character" aria-label="Print Character"><span class="glyphicon glyphicon-print"></span></button>`
+			.vee.onn("click", () => this._pDoPrint());
+
 		const btnImport = veT`<button class="ve-btn ve-btn-xs ve-btn-default" title="Load Character from File" aria-label="Load Character from File"><span class="glyphicon glyphicon-upload"></span></button>`
 			.vee.onn("click", () => this._pDoImport());
 
@@ -138,7 +142,7 @@ export class CharacterSheetUi extends BaseComponent {
 
 		this._wrpRests = veT`<div class="ve-flex-v-center ve-btn-group ve-mr-2">${btnRestShort}${btnRestLong}</div>`;
 
-		this._elesRequireActive = [this._selCharacter, this._btnEdit, this._btnDiceMode, btnDuplicate, btnExport, btnDelete];
+		this._elesRequireActive = [this._selCharacter, this._btnEdit, this._btnDiceMode, btnDuplicate, btnExport, btnPrint, btnDelete];
 
 		return veT`<div class="ve-flex-v-center ve-flex-wrap ve-no-shrink ve-mb-2">
 			${this._selCharacter}
@@ -147,7 +151,7 @@ export class CharacterSheetUi extends BaseComponent {
 			${this._btnLevelUp}
 			${this._wrpRests}
 			${this._btnDiceMode}
-			<div class="ve-flex-v-center ve-btn-group">${btnDuplicate}${btnExport}${btnImport}${btnDelete}</div>
+			<div class="ve-flex-v-center ve-btn-group">${btnDuplicate}${btnExport}${btnPrint}${btnImport}${btnDelete}</div>
 		</div>`;
 	}
 
@@ -179,6 +183,13 @@ export class CharacterSheetUi extends BaseComponent {
 			this._manager.getExport(activeId),
 			{fileType: this.constructor._FILE_TYPE},
 		);
+	}
+
+	async _pDoPrint () {
+		const {state} = this.comp.getSaveableState();
+		// Temporary effects would otherwise be baked into the printed values
+		const comp = {getSaveableState: () => ({state: {...state, effectsActive: {}}})};
+		CharacterSheetUiPrint.print(await this.pGetCtx(comp));
 	}
 
 	async _pDoImport () {
